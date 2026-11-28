@@ -1188,7 +1188,8 @@ class SesionEnVivo:
         y se empieza de cero."""
         nat = self.natural
         ahora = time.time()
-        if nat is None or not nat.visible_ or self._metodo == "ventana" or ahora - self._t_fuga < 2.0:
+        if nat is None or not nat.visible_ or self._metodo == "ventana" or ahora - self._t_fuga < 2.0 \
+                or getattr(nat, "capturable", False):    # (pruebas: se dejan salir a propósito)
             return
         self._t_fuga = ahora
         import numpy as np
