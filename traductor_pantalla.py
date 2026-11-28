@@ -1569,6 +1569,8 @@ def autoprueba():
         if ok and VIVO:
             ok = autoprueba_vivo(m, lineas)
         if ok and envivo.ES_WINDOWS:
+            ok = autoprueba_fuga(m, lineas)
+        if ok and envivo.ES_WINDOWS:
             ok = autoprueba_anclado(m, lineas)
         if ok and envivo.ES_WINDOWS:
             ok = autoprueba_natural(m, lineas)
@@ -2771,6 +2773,56 @@ def _prueba_texto_automatico(app, juego, lbl, bombear, captura, lineas):
     return ok and sigue
 
 
+def autoprueba_fuga(m, lineas):
+    """Un Windows donde los rótulos SÍ salen en las capturas (se vio en un equipo real: el
+    traductor leía sus propias traducciones y las dejaba fijas). Debe notarlo, esconderlos un
+    instante al capturar y no leerse a sí mismo."""
+    import mss
+    lineas.append("--- Rótulos que salen en la captura ---")
+    app = _app_de_prueba(m)
+    app.cfg["modo_vista"] = "superpuesto"
+    r = app.root
+
+    def bombear(segundos, hasta=lambda: False):
+        fin = time.time() + segundos
+        while time.time() < fin:
+            r.update()
+            if hasta():
+                return True
+            time.sleep(0.03)
+        return hasta()
+
+    fondo = tk.Toplevel(r)
+    fondo.overrideredirect(True)
+    fondo.geometry("900x220+150+250")
+    fondo.configure(bg="white")
+    tk.Label(fondo, text="Welcome to the village, traveler.", font=("Arial", 30), bg="white",
+             fg="black").pack(expand=True, fill="both")
+    bombear(1.0)
+    with mss.mss() as sct:
+        mon = dict(sct.monitors[1])
+    caja = (150 - mon["left"], 250 - mon["top"], 1050 - mon["left"], 470 - mon["top"])
+    app.iniciar_vivo(mon, caja)
+    v = app.vivo
+    v.natural.excluir = False            # los rótulos no se excluyen: salen en las capturas
+    t0 = time.time()
+    visto = bombear(25, lambda: v._fuga)
+    lineas.append(f"Lo nota: {'OK' if visto else 'FALLO'} en {time.time() - t0:.1f} s")
+    bombear(6)
+    textos = [l.texto for l in v.seguidor.lineas]
+    propias = [t for t in textos if "bienvenido" in t.lower() or "pueblo" in t.lower()]
+    traducida = any("welcome" in l.texto.lower() and l.trad for l in v.seguidor.lineas) and bool(v.natural.piezas)
+    lineas.append(f"Se lee a sí mismo: {'SÍ ' + str(propias) if propias else 'no (bien)'} · "
+                  f"traducción a la vista: {'OK' if traducida else 'FALLO'} · líneas {textos}")
+    app.detener()
+    bombear(0.5)
+    for w in r.winfo_children():
+        if isinstance(w, tk.Toplevel):
+            w.destroy()
+    r.withdraw()
+    return visto and not propias and traducida
+
+
 def autoprueba_vivo(m, lineas):
     """Prueba real en Windows: una ventana con texto, la traducción en vivo encima,
     un clic que debe atravesar la capa y un cambio de texto que debe re-traducirse."""
@@ -2834,6 +2886,11 @@ def autoprueba_vivo(m, lineas):
         lineas.append(f"Grabar prueba: FALLO ({e})")
         ok1 = False
     v = app.vivo
+    if v is not None:
+        bombear(2.5)
+        lineas.append(f"Rótulos excluidos de las capturas: {v.natural.exclusion_ok if v.natural else None} · "
+                      f"vistos en la captura: {v.fugas} (debe ser 0)")
+        ok1 = ok1 and v.fugas == 0
     lineas.append(f"Capa traspasable: {v.capa.traspasable if v else None} · "
                   f"excluida de capturas: {v.capa.excluida if v else None}")
     # ¿la capa aparece en una captura? (debe verse el fondo blanco, no el recuadro negro)

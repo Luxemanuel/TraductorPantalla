@@ -100,6 +100,25 @@ def _premultiplicar(img):
     return out.tobytes()
 
 
+def _version_windows():
+    try:
+        v = sys.getwindowsversion()
+        return f"{v.major}.{v.minor}.{v.build}"
+    except Exception:
+        return "?"
+
+
+def _esperar_composicion():
+    """Espera a que el escritorio se vuelva a dibujar (así una captura ya no ve lo escondido)."""
+    if not ES_WINDOWS:
+        return
+    try:
+        ctypes.windll.dwmapi.DwmFlush()
+    except Exception:
+        import time
+        time.sleep(0.02)
+
+
 class _Pieza:
     """Una ventana transparente con la imagen de un cuadro de texto."""
 
@@ -119,7 +138,13 @@ class _Pieza:
             if not self.hwnd:
                 raise ctypes.WinError(ctypes.get_last_error())
             if capa.excluir:
-                _u32.SetWindowDisplayAffinity(self.hwnd, 0x11)
+                ok = bool(_u32.SetWindowDisplayAffinity(self.hwnd, 0x11))
+                if not ok and capa.exclusion_ok is not False:
+                    from nucleo import log
+                    log.warning("Los rótulos no se pueden excluir de las capturas (SetWindowDisplayAffinity "
+                                "error %s, Windows %s): se esconden un instante en cada captura",
+                                ctypes.get_last_error(), _version_windows())
+                capa.exclusion_ok = ok if capa.exclusion_ok is None else (capa.exclusion_ok and ok)
 
     def subir(self, img, x, y, alfa):
         self.img, self.x, self.y, self.alfa = img, x, y, alfa
@@ -158,6 +183,13 @@ class _Pieza:
         if not _u32.UpdateLayeredWindow(self.hwnd, None, None, None, None, None, 0, ctypes.byref(mezcla), 2):
             self.subir(self.img, self.x, self.y, self.alfa)
 
+    def alfa_momentanea(self, alfa):
+        """Cambia la opacidad en pantalla sin cambiar la que tiene (para esconderla un instante)."""
+        if not ES_WINDOWS or self.img is None or not self.hwnd:
+            return
+        _u32.UpdateLayeredWindow(self.hwnd, None, None, None, None, None, 0,
+                                 ctypes.byref(_BLEND(0, 0, max(0, min(255, int(alfa))), 1)), 2)
+
     def mover(self, x, y):
         self.x, self.y = x, y
         if ES_WINDOWS:
@@ -192,6 +224,7 @@ class CapaNatural:
         self.piezas = {}
         self.visible_ = True
         self.excluir = not getattr(app, "sin_exclusion", False)
+        self.exclusion_ok = None      # ¿Windows aceptó que los rótulos no salgan en las capturas?
         self._animando = False
 
     fundido = True
@@ -282,6 +315,20 @@ class CapaNatural:
         self.capturable = si          # mientras salgan en las capturas, no sirven para comparar
         for v in self.piezas.values():
             v.permitir_captura(si)
+
+    def esconder_para_captura(self):
+        """Si los rótulos salen en las capturas (Windows antiguo, o Windows no lo permite): se
+        vuelven invisibles un instante mientras se captura. Devuelve las piezas escondidas."""
+        vis = [v for v in self.piezas.values() if v.alfa > 0 and v.img is not None]
+        for v in vis:
+            v.alfa_momentanea(0)
+        if vis:
+            _esperar_composicion()
+        return vis
+
+    def restaurar_tras_captura(self, vis):
+        for v in vis:
+            v.alfa_momentanea(v.alfa)
 
     def instantanea(self, fondo, origen):
         """Pega las piezas actuales sobre una captura (pruebas y vista previa)."""

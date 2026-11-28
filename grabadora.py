@@ -66,6 +66,15 @@ class Grabadora:
         self._ultimo = ahora
         piezas, rotulos = [], []
         nat = getattr(sesion, "natural", None)
+        try:
+            from capa_natural import _version_windows
+            self.diag = {"windows": _version_windows(), "capa_excluida": sesion.capa.excluida,
+                         "rotulos_excluidos": getattr(nat, "exclusion_ok", None),
+                         "rotulos_en_captura": getattr(sesion, "_fuga", None),
+                         "veces_vistos_en_captura": getattr(sesion, "fugas", None),
+                         "captura": getattr(sesion, "_metodo", None)}
+        except Exception:
+            pass
         ox, oy = sesion.origen()
         if nat is not None:
             por_id = {l.id: l for l in sesion.seguidor.lineas}
@@ -128,7 +137,7 @@ class Grabadora:
         self._hilo.join(timeout=30)
         try:
             datos = {"segundos": round(self.segundos(), 1), "cuadros": self.cuadros,
-                     "perdidos": self.perdidos, **(info or {})}
+                     "perdidos": self.perdidos, **(info or {}), **getattr(self, "diag", {})}
             self._zip.writestr("info.json", json.dumps(datos, ensure_ascii=False, indent=1))
             self._zip.writestr("rotulos.jsonl", "\n".join(json.dumps(x, ensure_ascii=False) for x in self._indice))
             self._zip.writestr("eventos.txt", "\n".join(f"{t:8.2f}  {que}  {lineas if lineas else ''}"

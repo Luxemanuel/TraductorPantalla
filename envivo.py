@@ -18,6 +18,7 @@ import tkinter.font as tkfont
 from PIL import Image, ImageChops, ImageStat
 
 import nucleo
+from capa_natural import _version_windows
 from nucleo import ESQUEMAS, FUENTES, Cancelado, log, log_limitado
 
 ES_WINDOWS = sys.platform.startswith("win")
@@ -1020,6 +1021,11 @@ class SesionEnVivo:
         self._seq_lectura = 0                 # nunca tapa a otra más reciente
         self._seq_aplicada = 0
         self._verif_activa = False            # hay una comprobación leyendo (una a la vez)
+        self._fuga = False                    # se vio que los rótulos salen en las capturas
+        self._t_fuga = 0.0
+        self._t_reinicio = 0.0
+        self._fuga_seguidas = 0
+        self.fugas = 0
         self._lectura_principal = False       # la lectura de texto nuevo está en marcha
         self.activa = True
         self.procesando = False
@@ -1152,21 +1158,86 @@ class SesionEnVivo:
             self._metodo = "pantalla"
         if not self.capa.excluida:            # Windows antiguo: esconder la capa un instante
             self.capa.esconder_un_momento()
-            if self.natural is not None and self.natural.visible_:
-                self.natural.visible(False)
-                self._natural_escondida = True
+        escondidas = []
+        if self.natural is not None and self.natural.visible_ and self._rotulos_en_captura():
+            # los rótulos saldrían en la captura y el traductor se leería a sí mismo: invisibles
+            # mientras se captura (apenas un fotograma)
+            escondidas = self.natural.esconder_para_captura()
         try:
             shot = self._sct.grab(reg)
         finally:
             if not self.capa.excluida:
                 self.capa.reaparecer()
-                if getattr(self, "_natural_escondida", False):
-                    self._natural_escondida = False
-                    self.natural.visible(True)
+            if escondidas:
+                self.natural.restaurar_tras_captura(escondidas)
         img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         tam = (reg["width"], reg["height"])
         img = img if img.size == tam else img.resize(tam, Image.LANCZOS)
         return self._revisar_negra(img, reg)
+
+    def _rotulos_en_captura(self):
+        """¿Saldrían los rótulos en una captura de pantalla? (Windows no aceptó excluirlos, o se
+        comprobó que salen)"""
+        return self._fuga or (self.natural is not None and self.natural.exclusion_ok is False) \
+            or not self.capa.excluida
+
+    def _vigilar_fuga(self, img):
+        """Comprueba de vez en cuando que los rótulos NO salen en la captura (si salieran, el
+        traductor leería sus propias traducciones y las dejaría fijas para siempre: lo que se vio
+        en una grabación de prueba). Si salen, se pasa a esconderlos un instante en cada captura
+        y se empieza de cero."""
+        nat = self.natural
+        ahora = time.time()
+        if nat is None or not nat.visible_ or self._metodo == "ventana" or ahora - self._t_fuga < 2.0:
+            return
+        self._t_fuga = ahora
+        import numpy as np
+        ox, oy = self.origen()
+        iguales = vistas = 0
+        for v in list(nat.piezas.values()):
+            if v.img is None or v.saliendo or v.alfa < 255:
+                continue
+            x, y = int(v.x - ox), int(v.y - oy)
+            w, h = v.img.size
+            if w < 24 or h < 12 or x < 0 or y < 0 or x + w > img.width or y + h > img.height:
+                continue
+            p = np.asarray(v.img.convert("RGBA"), dtype=np.int16)
+            m = p[..., 3] >= 240
+            letra = m & (p[..., :3].mean(axis=2) > 150)       # los trazos claros de la traducción
+            if m.sum() < 60 or letra.sum() < 15:
+                continue
+            a = np.asarray(img.crop((x, y, x + w, y + h)).convert("RGB"), dtype=np.int16)
+            vistas += 1
+            # igual en todo el cuadro y también en las letras (un fondo oscuro parecido no basta)
+            if float(np.abs(a[m] - p[..., :3][m]).mean()) < 16 and \
+                    float(np.abs(a[letra] - p[..., :3][letra]).mean()) < 45:
+                iguales += 1
+            if vistas >= 4:
+                break
+        if not vistas or iguales < max(1, (vistas + 1) // 2):
+            self._fuga_seguidas = 0
+            return
+        self.fugas += 1
+        self._fuga_seguidas += 1
+        if self._fuga_seguidas < 2 and not self._fuga:
+            self._t_fuga = ahora - 1.0          # confirmarlo enseguida (1 s) antes de cambiar nada
+            return
+        if self._fuga:
+            log_limitado("fuga", f"Los rótulos siguen saliendo en la captura aunque se esconden ({iguales}/{vistas})")
+            return
+        self._fuga = True
+        log.warning("Los rótulos salen en las capturas (%s de %s comprobados; exclusión de la capa: %s, de "
+                    "los rótulos: %s, Windows %s): se esconden un instante en cada captura",
+                    iguales, vistas, self.capa.excluida, nat.exclusion_ok, _version_windows())
+        self.eventos.append((ahora, "los rótulos salen en la captura: se esconden al capturar y se empieza de cero", []))
+        # todo lo leído hasta ahora pudo ser la propia traducción: de cero
+        with self.cerrojo:
+            self.seguidor.lineas = []
+            self.seguidor.recientes = {}
+            self._pedidos = {}
+        nat.limpiar()
+        self.ref = None
+        self._t_reinicio = ahora
 
     def _capturar_ventana(self, reg):
         try:
@@ -1258,6 +1329,7 @@ class SesionEnVivo:
                         and diferencia(peq_ahora, self._peq_anterior) > 0.35:
                     self._escena_nueva = time.time()      # otra pantalla (menú, carga, escena)
                 self._peq_anterior = peq_ahora
+                self._vigilar_fuga(img)
                 self._revisar_fijas(img)
                 capturable = self.natural is not None and getattr(self.natural, "capturable", False)
                 if self.procesando and self.repintar and not self._pintando and self.pintor is not None:
@@ -1414,6 +1486,15 @@ class SesionEnVivo:
             d["leyendo"] = True                        # (una comprobación a la vez: no atascar el lector)
             self._comprobar_leyendo(l, d, med, rasgos_imagen(l.trazos, pm, alto), d["fase"] == 1)
             d["fase"] += 1
+
+    def _es_propia(self, p):
+        np_ = _n(p["t"])
+        if len(np_) < 2:
+            return False
+        for l in self.seguidor.lineas:
+            if l.trad and _pisa(p["caja"], l.caja) and _parecido(np_, _n(l.trad))[0] >= 0.8:
+                return True
+        return False
 
     def _resolver_dudas(self, pars, leidas, img, t_img):
         """Las líneas en duda cuyo sitio se acaba de leer (lectura normal de texto nuevo) se
@@ -1696,6 +1777,10 @@ class SesionEnVivo:
                     # lo que se quitó mientras se leía esta imagen (ya no está) no vuelve
                     pars = [p for p in pars if not any(t > t_img and _pisa(p["caja"], c)
                                                        for c, t in self._invalidadas)]
+                    # nunca la propia traducción (si un rótulo llegara a salir en la captura)
+                    pars = [p for p in pars if not self._es_propia(p)]
+                    if t_img < self._t_reinicio:
+                        pars, leidas = [], []     # imagen de antes de empezar de cero (con rótulos)
                     ahora = time.time()
                     if leidas != []:
                         self._resolver_dudas(pars, leidas, img, t_img)
