@@ -560,10 +560,23 @@ class Motor:
         self.cargar_glosario()
         self.avisar("Preparando el lector de texto…")
         self.lector = modulo_lector.crear_lector(self.avisar)
+        if getattr(self.lector, "nombre", "") == "Windows" and \
+                not (self.lector.tiene_japones and self.lector.tiene_chino):
+            threading.Thread(target=self._preparar_lector_propio, daemon=True).start()
         self.avisar("Preparando la traducción…")
         carpeta = os.environ.get("ARGOS_PACKAGES_DIR") or os.path.join(RUTA_MODELOS, "argos")
         self.traductor = traduccion.Traductor(self.cfg, carpeta)
         threading.Thread(target=self._calentar, daemon=True).start()
+
+    def _preparar_lector_propio(self):
+        """Windows no tiene el lector de japonés o el de chino: se baja el propio (una vez)."""
+        try:
+            import lector_propio
+            if not lector_propio.instalado():
+                lector_propio.descargar(self.avisar)
+            lector_propio.obtener()
+        except Exception as e:
+            log.warning("No se pudo preparar el lector propio de chino/japonés: %s", e)
 
     def _calentar(self):
         """Deja listo el diccionario sin internet para que el respaldo responda rápido."""

@@ -519,8 +519,10 @@ class VentanaConfig:
         ttk.Separator(f).grid(row=5, column=0, columnspan=2, sticky="we", pady=10)
         lec = getattr(self.app.motor, "lector", None)
         if lec is not None and getattr(lec, "nombre", "") == "Windows":
-            faltan = getattr(lec, "faltan", [])
-            chino = "chino ✓" if getattr(lec, "tiene_chino", False) else "chino: no instalado (solo hace falta para juegos en chino)"
+            import lector as _lector
+            propio = _lector._hay_propio()
+            faltan = [f for f in getattr(lec, "faltan", []) if f != "japonés" or not propio]
+            chino = "chino ✓" if getattr(lec, "tiene_chino", False) or propio else "chino: no instalado (solo hace falta para juegos en chino)"
             txt = (f"Lectores de Windows instalados: inglés y japonés ✓ · {chino}" if not faltan else
                    f"Falta el lector de {' y '.join(faltan)}. Instálalo (gratis, necesita permiso de "
                    f"administrador) y luego reinicia el traductor.")

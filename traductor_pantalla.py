@@ -1072,8 +1072,10 @@ class App:
         lec = self.motor.lector
         if lec is None:
             return ""
-        if getattr(lec, "faltan", None):
-            return (f"Falta el lector de {' y '.join(lec.faltan)} de Windows: "
+        import lector
+        faltan = [f for f in getattr(lec, "faltan", None) or [] if f != "japonés" or not lector._hay_propio()]
+        if faltan:
+            return (f"Falta el lector de {' y '.join(faltan)} de Windows: "
                     f"Ajustes → Traducción → «Instalar lectores».")
         return f"Lector: {lec.nombre}."
 
@@ -1528,6 +1530,7 @@ def autoprueba():
         idiomas = {b["idioma"] for b in bloques}
         ok_lector = len(bloques) >= 2 and "en" in idiomas
         ok_japones = (not fj or not lec.tiene_japones) or "ja" in idiomas
+        ok_propio = autoprueba_lector_propio(lec, lineas)
         lineas.append(f"Inglés y japonés en la misma imagen: {'OK' if ok_japones else 'FALLO'} "
                       f"(lector japonés {'sí' if lec.tiene_japones else 'NO instalado'}, fuente {'sí' if fj else 'no'})")
         # --- motores de traducción ---
@@ -1565,7 +1568,7 @@ def autoprueba():
             except Exception as e:
                 lineas.append(f"SIN INTERNET {origen}→es: FALLO {e}")
         ok_voz = autoprueba_voz(m, cfg, lineas)
-        ok = ok_lector and ok_japones and ok_linea and ok_offline and ok_voz
+        ok = ok_lector and ok_japones and ok_propio and ok_linea and ok_offline and ok_voz
         if envivo.ES_WINDOWS:
             ok = autoprueba_banco(m, lineas) and ok
         if ok and VIVO:
@@ -2834,6 +2837,47 @@ PAGINA_PRUEBA = """<!doctype html><html><head><meta charset="utf-8"><title>Prueb
 to come back so soon, but here they are, tired and hungry after the long road through the mountains.</p>
 <ul><li>Save your progress</li><li>Open the map</li><li>Talk to the innkeeper</li></ul>
 </body></html>"""
+
+
+def autoprueba_lector_propio(lec, lineas):
+    """El lector propio de chino/japonés (lector_propio.py) lee bien, y el de Windows lo usa
+    cuando le faltan sus lectores de japonés y chino (como en muchos equipos)."""
+    import lector_propio
+    if not lector_propio.instalado():
+        lineas.append("Lector propio: FALLO (sin modelos)")
+        return False
+    fj = nucleo.cargar_fuente_cjk(36)
+    if not fj:
+        lineas.append("Lector propio: sin fuente CJK para la prueba")
+        return True
+    img = Image.new("RGB", (900, 240), (30, 34, 48))
+    d = ImageDraw.Draw(img)
+    d.text((24, 20), "Welcome to the village, traveler.", font=nucleo.cargar_fuente("Arial", 30), fill="white")
+    d.text((24, 90), "欢迎来到我们的村庄，旅行者。", font=fj, fill="white")
+    d.text((24, 160), "魔法の剣を手に入れた！", font=fj, fill="white")
+    lp = lector_propio.obtener()
+    t = time.perf_counter()
+    filas = lp.leer(img)
+    seg = time.perf_counter() - t
+    textos = [f["t"] for f in filas]
+    ok1 = any("村庄" in x for x in textos) and any("魔法の剣" in x for x in textos)
+    lineas.append(f"Lector propio: {'OK' if ok1 else 'FALLO'} en {seg:.2f} s · {textos}")
+    # Windows sin sus lectores de japonés y chino: el propio toma su sitio
+    ok2 = True
+    if getattr(lec, "nombre", "") == "Windows":
+        guardados = dict(lec.motores)
+        for c in ("ja", "zh"):
+            lec.motores.pop(c, None)
+        try:
+            filas = lec.leer(img)
+        finally:
+            lec.motores.clear()
+            lec.motores.update(guardados)
+        res = {(f.get("idi"), f["t"]) for f in filas}
+        ok2 = any(i == "zh" and "村庄" in x for i, x in res) and any(i == "ja" and "魔法" in x for i, x in res) \
+            and any(i == "en" and "village" in x.lower() for i, x in res)
+        lineas.append(f"Windows sin lectores de japonés y chino, con el propio: {'OK' if ok2 else 'FALLO'} · {sorted(res)}")
+    return ok1 and ok2
 
 
 def autoprueba_texto_real(m, lineas):

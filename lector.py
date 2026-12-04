@@ -56,6 +56,14 @@ _LATINA = re.compile(r"[A-Za-z]")
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
 
 
+def _hay_propio():
+    try:
+        import lector_propio
+        return lector_propio.instalado()
+    except Exception:
+        return False
+
+
 def parece_ingles(linea_ja, lineas_en):
     """¿Esta línea que el lector japonés cree japonesa es en realidad texto latino mal leído?
     (el lector japonés «inventa» algún kanji o ー en texto inglés). Ajustado con el banco de
@@ -192,13 +200,59 @@ class LectorWindows:
         lineas = {c: self._lineas(r, escala, c) for c, r in res.items()}
         lineas = self._releer_letra_pequena(imagen, lineas, escala, lim)
         self.ultimo_crudo = lineas            # lo que dio cada lector antes de combinar (banco.py)
+        propias = self._leer_propio(imagen, modo, pista)
         if pista == "ja" and modo == "auto":
-            return self._combinar(lineas, "auto_ja")
+            return self._con_propias(self._combinar(lineas, "auto_ja"), propias)
         if modo == "auto" and "zh" in self.motores and "zh" not in lineas:
             cjk = [l["t"] for l in lineas.get("ja", []) if l["jp"] and not parece_ingles(l, lineas.get("en", []))]
             if cjk and proporcion_kana(cjk) < 0.08:          # ideogramas sin kana: ¿chino?
                 lineas["zh"] = self._lineas(self.hilo.ejecutar(self._reconocer(img, ["zh"]))["zh"], escala, "zh")
-        return self._combinar(lineas, modo)
+        return self._con_propias(self._combinar(lineas, modo), propias)
+
+    # ---------- lector propio (cuando Windows no tiene el de japonés o el de chino) ----------
+    def _leer_propio(self, imagen, modo, pista):
+        """Renglones en chino/japonés del lector propio (lector_propio.py), solo de los idiomas
+        que le faltan a Windows. No se pasa en cada lectura si no se ha visto ese texto: en un
+        juego en inglés, de vez en cuando (por si aparece)."""
+        faltan = {c for c in ("ja", "zh") if c not in self.motores}
+        if not faltan or modo == "en" or (modo in ("ja", "zh") and modo not in faltan):
+            return None
+        import lector_propio
+        lp = lector_propio.obtener()
+        if lp is None:
+            return None
+        self._lecturas_propio = getattr(self, "_lecturas_propio", 0) + 1
+        reciente = time.time() - getattr(self, "propio_visto", 0.0) < 60
+        if not (reciente or modo in ("ja", "zh") or pista in ("ja", "zh") or self._lecturas_propio % 6 == 1):
+            return None
+        filas = [f for f in lp.leer(imagen) if f["jp"]]
+        if not filas:
+            return []
+        self.propio_visto = time.time()
+        hay_kana = proporcion_kana([f["t"] for f in filas]) >= 0.15
+        out = []
+        for f in filas:
+            k = proporcion_kana([f["t"]])
+            largo = len(re.sub(r"\s", "", f["t"]))
+            if k >= 0.02:
+                idi = "ja"
+            elif pista in ("ja", "zh"):
+                idi = pista
+            elif modo in ("ja", "zh"):
+                idi = modo
+            else:
+                idi = "ja" if hay_kana and largo < 8 else "zh"
+            if idi in faltan:
+                out.append(dict(f, idi=idi))
+        return out
+
+    @staticmethod
+    def _con_propias(combinadas, propias):
+        """Las líneas del lector propio sustituyen a las de Windows que caen en el mismo sitio
+        (sin lector japonés/chino, Windows lee ese texto como letras sueltas sin sentido)."""
+        if not propias:
+            return combinadas
+        return propias + [l for l in combinadas if not any(_solapa(l, p) for p in propias)]
 
     def _releer_letra_pequena(self, imagen, lineas, escala, lim):
         """La letra pequeña se lee mal a tamaño normal. Medido con el banco de pruebas y el lector
@@ -269,7 +323,7 @@ class LectorWindows:
             for l in ja:
                 largo = len(re.sub(r"\s", "", l["t"]))
                 if proporcion_kana([l["t"]]) < 0.02 and largo >= 8 and modo == "auto":
-                    if "zh" not in self.motores:
+                    if "zh" not in self.motores and not _hay_propio():
                         self.falta_chino = True
                     otra = [z for z in zh if _solapa(l, z)]
                     cjk += [dict(z, idi="zh") for z in otra] if otra else [dict(l, idi="zh")]
