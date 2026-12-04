@@ -2770,6 +2770,10 @@ def _prueba_texto_automatico(app, juego, lbl, bombear, captura, lineas):
         lineas.append(f"Texto automático «{frase[:24]}…»: lo anterior se quitó "
                       f"{'a los %.2f s' % quitada if quitada is not None else 'NUNCA'} de empezar; traducido "
                       f"{'%.2f s después de escribirse' % tarda if lista else 'NO'}")
+        if not lista and app.vivo is not None:           # para ver por qué
+            v = app.vivo
+            lineas.append(f"  líneas: {[(l.id, l.texto[:30], bool(l.trad), l.confirmada, l.duda is not None) for l in v.seguidor.lineas]}")
+            lineas.append(f"  eventos: {[(round(e[0] - t1, 2), e[1][:50], e[2][:3]) for e in v.eventos[-30:]]}")
         ok = ok and lista and quitada is not None and quitada < 1.5
     # vuelve la escena original: recupera su traducción al instante (sin confirmar ni traducir)
     mostrar(_escena_prueba())
