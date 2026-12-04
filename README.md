@@ -36,6 +36,8 @@ menú con todas las acciones junto al cursor.
   común y legible, del tamaño del original. Cambiar una línea no toca las demás.
 - **Sigue el ritmo**: el texto que se escribe solo o cambia rápido se traduce al terminar; lo que
   vuelve a aparecer recupera su traducción al instante.
+- **Texto exacto en navegadores y programas**: en páginas web, Word, Discord o menús, el texto se
+  pide a la propia ventana (accesibilidad de Windows) en vez de leer la imagen: exacto y al instante.
 - **Japonés de verdad**: lee japonés e inglés a la vez; la furigana no se traduce aparte.
 - **Subtítulos**: de una franja de la pantalla o de **voz** (lo que suena en tus altavoces).
 - **Memoria y correcciones**: lo traducido se recuerda; si corriges una frase, se usa siempre tu versión.

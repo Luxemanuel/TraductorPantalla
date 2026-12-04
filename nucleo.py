@@ -728,6 +728,16 @@ class Motor:
                     for p in quitar_nombres(agrupar_parrafos(filas))
                     if self._vale(p["t"], idioma_de(p), modo, omitir_espanol)]
 
+    def parrafos_texto_real(self, lineas, sueltos, modo="auto", omitir_espanol=True):
+        """Como leer_parrafos, pero con el texto real de la ventana (texto_real.py): 'lineas' son
+        renglones de un documento (se juntan en párrafos) y 'sueltos' textos de botones, menús…
+        (cada uno va aparte)."""
+        pars = [{"caja": (p["x0"], p["y0"], p["x1"], p["y1"]), "t": p["t"], "idioma": idioma_de(p),
+                 "filas": p["filas"]} for p in agrupar_parrafos(lineas)]
+        pars += [{"caja": (f["x0"], f["y0"], f["x1"], f["y1"]), "t": f["t"], "idioma": idioma_de(f),
+                  "filas": [(f["t"], (f["x0"], f["y0"], f["x1"], f["y1"]))]} for f in sueltos]
+        return [p for p in pars if self._vale(p["t"], p["idioma"], modo, omitir_espanol)]
+
     # ---------- texto copiado ----------
     def traducir_texto(self, texto, modo="auto", omitir_espanol=True, seguir=lambda: True):
         """Traduce texto copiado (sin OCR). Cada línea detecta su idioma por separado."""
@@ -820,6 +830,9 @@ def _caja_con_rubi(f):
     return x0, y0, x1, y1
 
 
+_VINETAS = ("•", "・", "●", "◦", "‣", "▪", "■", "◆", "- ", "* ", "– ")
+
+
 def agrupar_parrafos(filas):
     """Junta renglones de un mismo párrafo (texto que continúa), sin juntar menús.
     La caja del párrafo incluye la furigana de sus renglones; 'filas' lleva solo los renglones."""
@@ -832,6 +845,7 @@ def agrupar_parrafos(filas):
             hu = u["y1"] - u["y0"]
             larga = (len(u["t"]) >= 10) if u["jp"] else (len(u["t"].split()) >= 4)
             if (p["jp"] == f["jp"] and p["idi"] == idioma_de(f) and larga
+                    and not f.get("vineta") and not f["t"].lstrip().startswith(_VINETAS)   # cada punto de una lista, aparte
                     and not u["t"].rstrip().endswith(_FIN_FRASE)
                     and abs(f["x0"] - u["x0"]) < 1.0 * max(h, hu)
                     # chino/japonés: la caja es el carácter entero, así que el hueco entre renglones

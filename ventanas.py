@@ -1221,6 +1221,12 @@ HISTORIAL
 VENTANA PRINCIPAL · "Última traducción"
   Copiar, Leer en voz alta o Ver texto (panel) de lo último traducido.
 
+NAVEGADORES Y PROGRAMAS: TEXTO EXACTO
+  En páginas web, Word, Discord, menús de Windows… el traductor pide el
+  texto a la propia ventana (la función de accesibilidad de Windows) en
+  vez de leer la imagen: exacto y casi al instante. En los juegos, que no
+  lo ofrecen, se sigue leyendo la imagen.
+
 GRABAR PRUEBA (para revisar errores)
   Las grabaciones de Windows no muestran la traducción (así el traductor
   puede seguir leyendo lo que hay debajo). «Grabar prueba» sí: guarda lo

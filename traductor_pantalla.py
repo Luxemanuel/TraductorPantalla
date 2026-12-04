@@ -10,7 +10,9 @@ import json
 import os
 import queue
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -1571,6 +1573,8 @@ def autoprueba():
         if ok and envivo.ES_WINDOWS:
             ok = autoprueba_fuga(m, lineas)
         if ok and envivo.ES_WINDOWS:
+            ok = autoprueba_texto_real(m, lineas)
+        if ok and envivo.ES_WINDOWS:
             ok = autoprueba_anclado(m, lineas)
         if ok and envivo.ES_WINDOWS:
             ok = autoprueba_natural(m, lineas)
@@ -2821,6 +2825,97 @@ def autoprueba_fuga(m, lineas):
             w.destroy()
     r.withdraw()
     return visto and not propias and traducida
+
+
+PAGINA_PRUEBA = """<!doctype html><html><head><meta charset="utf-8"><title>Prueba</title>
+<style>body{font-family:Arial;font-size:24px;margin:40px;max-width:900px}</style></head><body>
+<h1>Welcome to the village</h1>
+<p>The lanterns are still glowing the same way they did years ago. Nobody expected the travelers
+to come back so soon, but here they are, tired and hungry after the long road through the mountains.</p>
+<ul><li>Save your progress</li><li>Open the map</li><li>Talk to the innkeeper</li></ul>
+</body></html>"""
+
+
+def autoprueba_texto_real(m, lineas):
+    """Una página en el navegador: el texto se toma de la propia página (UI Automation), exacto
+    y sin leer la imagen, y cada traducción queda sobre su texto."""
+    import mss
+    lineas.append("--- Texto real (navegador) ---")
+    exe = next((e for e in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                            r"C:\Program Files\Google\Chrome\Application\chrome.exe") if os.path.exists(e)), None)
+    if exe is None:
+        lineas.append("Sin navegador en este equipo: no se prueba")
+        return True
+    carpeta = os.path.join(nucleo.BASE, "capturas_prueba")
+    os.makedirs(carpeta, exist_ok=True)
+    pagina = os.path.join(carpeta, "pagina.html")
+    with open(pagina, "w", encoding="utf-8") as f:
+        f.write(PAGINA_PRUEBA)
+    perfil = os.path.join(tempfile.gettempdir(), "traductor_prueba_navegador")
+    nav = subprocess.Popen([exe, "--new-window", "--start-maximized", "--no-first-run", "--no-default-browser-check",
+                            f"--user-data-dir={perfil}", "file:///" + pagina.replace(os.sep, "/")])
+    app = _app_de_prueba(m)
+    app.cfg["modo_vista"] = "superpuesto"
+    r = app.root
+
+    def bombear(segundos, hasta=lambda: False):
+        fin = time.time() + segundos
+        while time.time() < fin:
+            r.update()
+            if hasta():
+                return True
+            time.sleep(0.03)
+        return hasta()
+
+    ok = False
+    try:
+        r.withdraw()
+        bombear(8)
+        with mss.mss() as sct:
+            mon = dict(sct.monitors[1])
+        t0 = time.time()
+        app.iniciar_vivo(mon, None)
+        v = app.vivo
+        objetivo = "The lanterns are still glowing the same way they did years ago. Nobody expected the " \
+                   "travelers to come back so soon, but here they are, tired and hungry after the long road " \
+                   "through the mountains."
+
+        def listo():
+            return any(l.texto == objetivo and l.trad for l in v.seguidor.lineas) and bool(v.natural.piezas)
+        hecho = bombear(20, listo)
+        seg = time.time() - t0
+        tr = v.texto_real
+        usado = tr is not None and tr.ultimo is not None and tr.ultimo[2] > 0
+        textos = [l.texto for l in v.seguidor.lineas]
+        lista = all(x in textos for x in ("Save your progress", "Open the map"))
+        lineas.append(f"Página traducida con su texto exacto: {'OK' if hecho else 'FALLO'} en {seg:.1f} s · "
+                      f"texto real usado: {tr.ultimo if tr else None} · cada punto de la lista aparte: "
+                      f"{'OK' if lista else 'FALLO'}")
+        lineas.append(f"  líneas: {[t[:50] for t in textos]}")
+        lineas.append(f"  texto real (ventana, s, vistos, total): {tr.historial if tr else None}")
+        lineas.append(f"  eventos: {[(round(e[0] - t0, 2), e[1]) for e in v.eventos if 'texto real' in e[1] or 'leído' in e[1]][:20]}")
+        bombear(1.0)
+        v.natural.permitir_captura(True)          # (para la captura de la prueba)
+        bombear(0.4)
+        with mss.mss() as sct:
+            s = sct.grab(mon)
+        v.natural.permitir_captura(False)
+        Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX").save(os.path.join(carpeta, "13_pagina_web.png"))
+        # cada traducción sobre su texto: la caja de la línea coincide con la de la página
+        bien = [l for l in v.seguidor.lineas if l.texto == objetivo and l.caja[0] < 80 and l.caja[2] > 700]
+        lineas.append(f"La traducción va sobre su párrafo: {'OK' if bien else 'FALLO'} "
+                      f"{[tuple(int(c) for c in l.caja) for l in v.seguidor.lineas][:6]}")
+        ok = hecho and usado and lista and bool(bien)
+        app.detener()
+        bombear(0.5)
+    finally:
+        try:
+            nav.kill()
+        except Exception:
+            pass
+        subprocess.run(["taskkill", "/F", "/IM", os.path.basename(exe)], capture_output=True)
+        r.withdraw()
+    return ok
 
 
 def autoprueba_vivo(m, lineas):

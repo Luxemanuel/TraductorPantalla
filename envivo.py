@@ -1022,6 +1022,16 @@ class SesionEnVivo:
         self._seq_aplicada = 0
         self._verif_activa = False            # hay una comprobación leyendo (una a la vez)
         self._fuga = False                    # se vio que los rótulos salen en las capturas
+        self.texto_real = None                # texto de verdad de navegadores y programas
+        if ES_WINDOWS and capturar is None and app.cfg.get("texto_real", True):
+            try:
+                import texto_real
+                self.texto_real = texto_real.obtener()
+                reg = self.region()
+                self.texto_real.preparar((reg["left"], reg["top"], reg["left"] + reg["width"],
+                                          reg["top"] + reg["height"]))
+            except Exception:
+                log.exception("Texto real (UI Automation)")
         self._t_fuga = 0.0
         self._t_reinicio = 0.0
         self._fuga_seguidas = 0
@@ -1689,6 +1699,34 @@ class SesionEnVivo:
                 break
         return out
 
+    def _leer_texto_real(self, motor, modo, omitir):
+        """Los párrafos con el texto real de la ventana (navegador, programa) en coordenadas de
+        la captura, o None si esa ventana no lo ofrece (juegos): entonces se lee la imagen."""
+        tr = self.texto_real
+        if tr is None:
+            return None, False
+        reg = self.region()
+        x0, y0 = reg["left"], reg["top"]
+        try:
+            r = tr.leer((x0, y0, x0 + reg["width"], y0 + reg["height"]))
+        except Exception:
+            log_limitado("texto_real", "Leyendo el texto real de la ventana")
+            return None, False
+        if r is None:
+            return None, False
+        lineas, sueltos = r
+
+        def mover(f):
+            g = dict(f)
+            g["x0"], g["x1"], g["y0"], g["y1"] = f["x0"] - x0, f["x1"] - x0, f["y0"] - y0, f["y1"] - y0
+            return g
+        pars = motor.parrafos_texto_real([mover(f) for f in lineas], [mover(f) for f in sueltos], modo, omitir)
+        self.eventos.append((time.time(), f"texto real: {len(pars)} párrafos en {tr.ultimo[1]:.2f} s"
+                             f"{'' if lineas else ' (solo botones y menús)'}", []))
+        # con renglones de un documento (navegador, Word…) es todo el texto; con solo botones y
+        # menús puede haber más texto dibujado que no se ofrece
+        return pars, bool(lineas)
+
     def _leer_franjas(self, motor, img, franjas, modo, omitir):
         """Lee cada franja por separado. Si un texto toca el borde de la franja (quedó cortado),
         se amplía ese lado y se vuelve a leer."""
@@ -1760,11 +1798,39 @@ class SesionEnVivo:
             t0 = time.perf_counter()
             self._lectura_principal = bool(franjas or franjas is None)
             try:
-                if franjas is None:
+                reales, completo = self._leer_texto_real(motor, modo, omitir) if franjas is None or franjas \
+                    else (None, False)
+                if reales is not None and not completo:
+                    # un programa que solo da el texto de sus botones y menús (p. ej. un emulador
+                    # con su barra de menús): eso exacto, y el resto de la imagen como siempre
+                    if franjas is None:
+                        pars, leidas = motor.leer_parrafos(img, modo, omitir, seguir=lambda: self.activa), None
+                    else:
+                        pars, leidas = self._leer_franjas(motor, img, franjas, modo, omitir)
+                    pars = [p for p in pars if not any(_pisa(p["caja"], q["caja"]) for q in reales)] + \
+                        [q for q in reales if leidas is None or en_franjas(q["caja"], leidas)]
+                elif franjas is None and reales is not None:
+                    pars, leidas = reales, None            # el texto de verdad de la ventana
+                elif franjas is None:
                     pars, leidas = motor.leer_parrafos(img, modo, omitir, seguir=lambda: self.activa), None
                     cjk = [p["idioma"] for p in pars if p["idioma"] in ("ja", "zh")]
                     if cjk:                                # el idioma del juego, para leer por trozos
                         self._pista = max(set(cjk), key=cjk.count)
+                elif franjas and reales is not None and completo:
+                    # cada franja con texto real se toma de ahí; las demás (un video, un juego dentro
+                    # de la página…) se leen de la imagen
+                    pars, leidas, resto = [], [], []
+                    for a, b in franjas:
+                        ps = [p for p in reales if a - 2 <= (p["caja"][1] + p["caja"][3]) / 2 <= b + 2]
+                        if ps:
+                            pars += [p for p in ps if p not in pars]
+                            leidas.append((a, b))
+                        else:
+                            resto.append((a, b))
+                    if resto:
+                        p2, l2 = self._leer_franjas(motor, img, resto, modo, omitir)
+                        pars += p2
+                        leidas += l2
                 elif franjas:
                     pars, leidas = self._leer_franjas(motor, img, franjas, modo, omitir)
                 else:
