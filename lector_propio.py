@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Lector propio de chino y japonés (también lee inglés), para cuando Windows no tiene sus lectores
-de esos idiomas instalados. Usa los modelos PP-OCRv4 (los de PaddleOCR/RapidOCR: detectar dónde
-hay texto + reconocerlo) con onnxruntime, que el programa ya lleva para la voz. Los modelos
-(unos 15 MB) se descargan una vez.
+de esos idiomas instalados. Usa los modelos PP-OCRv6 (los de PaddleOCR/RapidOCR: detectar dónde
+hay texto + reconocerlo; leen chino, japonés con kana e inglés) con onnxruntime, que el programa
+ya lleva para la voz. Los modelos (unos 30 MB) se descargan una vez.
 
 Todo con numpy y PIL (sin OpenCV): el texto de los juegos es horizontal (o vertical en japonés),
 así que bastan cajas rectas.
@@ -20,11 +20,11 @@ from PIL import Image
 from nucleo import ESP_ENTRE_JP, JP_RE, RUTA_MODELOS, log
 
 CARPETA = os.path.join(RUTA_MODELOS, "lector_cjk")
-DET, REC = "ch_PP-OCRv4_det_infer.onnx", "ch_PP-OCRv4_rec_infer.onnx"
-HUELLAS = {DET: "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
-           REC: "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b"}
+DET, REC = "PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx"
+HUELLAS = {DET: "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+           REC: "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884"}
 URL = "https://github.com/Luxemanuel/TraductorPantalla/releases/latest/download/lector_cjk.zip"
-TAM_MB = 15
+TAM_MB = 30
 
 LADO_DET = 960          # el lado mayor de la imagen al buscar texto (más = letra pequeña, más lento)
 UMBRAL, CAJA_MIN, AMPLIAR = 0.3, 0.5, 1.6
@@ -118,7 +118,7 @@ def _componentes(mascara):
 
 
 class LectorPropio:
-    nombre = "propio (PP-OCRv4)"
+    nombre = "propio (PP-OCRv6)"
 
     def __init__(self, carpeta=CARPETA, hilos=None):
         import onnxruntime as ort

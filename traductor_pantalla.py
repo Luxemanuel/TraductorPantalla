@@ -9,6 +9,7 @@ palabras o en un panel de texto.  Abre la Ayuda del programa para ver todo.
 import json
 import os
 import queue
+import shutil
 import socket
 import subprocess
 import sys
@@ -596,6 +597,9 @@ class App:
             log.exception("Buscando el programa de la zona")
         if ventana and exe:
             self._guardar_perfil(exe, ventana, mon, caja, estilo)
+        if exe:
+            self.ultimo_exe = exe
+            threading.Thread(target=self._ofrecer_unity, args=(exe,), daemon=True).start()
         try:
             self.vivo = envivo.SesionEnVivo(self, mon, caja, estilo=estilo, ventana=ventana,
                                             capturar=getattr(self, "capturar_vivo", None),
@@ -614,6 +618,28 @@ class App:
                         f"{atajo_legible(self.cfg['atajos']['detener'])} la detiene.")
         else:
             self.estado(f"● EN VIVO: leyendo {que}… Sigue usando tus programas con normalidad.")
+
+    def _ofrecer_unity(self, exe):
+        """Un juego Unity compatible: se avisa (una vez por juego) de que puede traducirse por
+        dentro, con su texto exacto."""
+        try:
+            import unity
+            info = unity.detectar(exe)
+        except Exception:
+            return
+        if info["tipo"] != "mono" or info["instalado"]:
+            return
+
+        def avisar():
+            vistos = self.cfg.setdefault("unity_ofrecido", [])
+            clave = nucleo.clave_perfil(exe)
+            if clave in vistos:
+                return
+            vistos.append(clave)
+            nucleo.guardar_config(self.cfg)
+            self.estado("Este juego es Unity: se puede traducir por dentro, con su texto exacto. Ajustes → "
+                        "Traducción → «Traducir dentro de un juego Unity».")
+        self.cola.put(("llamar", avisar))
 
     # ---------- perfiles por juego ----------
     def _guardar_perfil(self, exe, ventana, mon, caja, estilo):
@@ -1577,6 +1603,10 @@ def autoprueba():
             ok = autoprueba_fuga(m, lineas)
         if ok and envivo.ES_WINDOWS:
             ok = autoprueba_texto_real(m, lineas)
+        if ok and envivo.ES_WINDOWS:
+            ok = autoprueba_unity(lineas)
+        if ok and envivo.ES_WINDOWS:
+            autoprueba_gancho(lineas)          # (informativa: depende de antivirus del servidor)
         if ok and envivo.ES_WINDOWS:
             ok = autoprueba_anclado(m, lineas)
         if ok and envivo.ES_WINDOWS:
@@ -2839,6 +2869,89 @@ to come back so soon, but here they are, tired and hungry after the long road th
 </body></html>"""
 
 
+def autoprueba_gancho(lineas):
+    """Leer el texto de la memoria de un programa con Textractor: el Bloc de notas muestra una
+    frase y el gancho debe recibirla exacta."""
+    import ctypes
+    import gancho
+    lineas.append("--- Texto de la memoria del juego (gancho) ---")
+    try:
+        gancho.descargar(lambda t: lineas.append("  " + t))
+    except Exception as e:
+        lineas.append(f"Descargar Textractor: FALLO ({e})")
+        return False
+    bloc = subprocess.Popen(["notepad.exe"])
+    ok = False
+    try:
+        time.sleep(2.5)
+        g = gancho.Gancho(bloc.pid, lambda t: None)
+        time.sleep(2.5)
+        u32 = ctypes.windll.user32
+        u32.FindWindowW.restype = ctypes.c_void_p
+        u32.FindWindowExW.restype = ctypes.c_void_p
+        frase = "The ancient lighthouse keeper waits for the ships."
+        hw = None
+        for _ in range(20):
+            hw = u32.FindWindowW("Notepad", None)
+            if hw:
+                break
+            time.sleep(0.2)
+        edit = u32.FindWindowExW(ctypes.c_void_p(hw), None, "Edit", None) if hw else None
+        if edit:
+            u32.SendMessageW(ctypes.c_void_p(edit), 0x000C, 0, ctypes.c_wchar_p(frase))   # WM_SETTEXT
+        time.sleep(3)
+        textos = [t for _, t in g.recientes()]
+        ok = any(frase in t for t in textos)
+        pars = g.corregir([{"t": "The ancient lighthause keeper waits for the shlps."}])
+        lineas.append(f"Recibe la frase exacta: {'OK' if ok else 'FALLO'} · corrige lo leído: "
+                      f"{'OK' if pars[0]['t'] == frase else 'FALLO'} · activo {g.activo} · "
+                      f"{len(textos)} frases, p. ej. {[t[:40] for t in textos[-5:]]}")
+        g.cerrar()
+    except Exception as e:
+        lineas.append(f"Gancho: FALLO ({e})")
+    finally:
+        bloc.kill()
+    return ok
+
+
+def autoprueba_unity(lineas):
+    """Traducir dentro de un juego Unity: en una carpeta que imita un juego Unity «Mono», se
+    instalan BepInEx y XUnity.AutoTranslator de verdad (descargados), con el idioma elegido, y al
+    quitarlo la carpeta queda como estaba."""
+    import unity
+    lineas.append("--- Traducir dentro de un juego Unity ---")
+    raiz = os.path.join(tempfile.gettempdir(), "juego_unity_prueba")
+    shutil.rmtree(raiz, ignore_errors=True)
+    os.makedirs(os.path.join(raiz, "Juego_Data", "Managed"))
+    exe = os.path.join(raiz, "Juego.exe")
+    shutil.copy(sys.executable, exe)
+    for f in ("UnityPlayer.dll", os.path.join("Juego_Data", "Managed", "Assembly-CSharp.dll")):
+        open(os.path.join(raiz, f), "wb").close()
+    antes = sorted(os.path.relpath(os.path.join(a, n), raiz) for a, _, ns in os.walk(raiz) for n in ns)
+    info = unity.detectar(exe)
+    ok_det = info["unity"] and info["tipo"] == "mono" and info["arq"] == "x64"
+    lineas.append(f"Detecta el juego: {'OK' if ok_det else 'FALLO'} · {info['tipo']} {info['arq']}")
+    try:
+        creados = unity.instalar(info, "ja", "es", lambda t: lineas.append("  " + t))
+    except Exception as e:
+        lineas.append(f"Instalar: FALLO ({e})")
+        return False
+    def hay(*p):
+        return os.path.isfile(os.path.join(raiz, *p))
+    plugin = os.path.isdir(os.path.join(raiz, "BepInEx", "plugins", "XUnity.AutoTranslator"))
+    cfg = open(os.path.join(raiz, "BepInEx", "config", "AutoTranslatorConfig.ini"), encoding="utf-8").read()
+    ok_ins = hay("winhttp.dll") and hay("BepInEx", "core", "BepInEx.dll") and plugin and \
+        "Language=es" in cfg and "FromLanguage=ja" in cfg and unity.detectar(exe)["nuestro"]
+    lineas.append(f"Instala BepInEx + XUnity con español: {'OK' if ok_ins else 'FALLO'} · {len(creados)} archivos")
+    unity.desinstalar(raiz)
+    despues = sorted(os.path.relpath(os.path.join(a, n), raiz) for a, _, ns in os.walk(raiz) for n in ns)
+    ok_quit = despues == antes and not os.path.isdir(os.path.join(raiz, "BepInEx"))
+    lineas.append(f"Quitar lo deja como estaba: {'OK' if ok_quit else 'FALLO'}"
+                  f"{'' if ok_quit else ' · sobra ' + str(sorted(set(despues) - set(antes))[:8])}")
+    shutil.rmtree(raiz, ignore_errors=True)
+    return ok_det and ok_ins and ok_quit
+
+
 def autoprueba_lector_propio(lec, lineas):
     """El lector propio de chino/japonés (lector_propio.py) lee bien, y el de Windows lo usa
     cuando le faltan sus lectores de japonés y chino (como en muchos equipos)."""
@@ -2860,8 +2973,8 @@ def autoprueba_lector_propio(lec, lineas):
     filas = lp.leer(img)
     seg = time.perf_counter() - t
     textos = [f["t"] for f in filas]
-    ok1 = any("村庄" in x for x in textos) and any("魔法の剣" in x for x in textos)
-    lineas.append(f"Lector propio: {'OK' if ok1 else 'FALLO'} en {seg:.2f} s · {textos}")
+    ok1 = any("村庄" in x for x in textos) and any("魔法の剣を手に入れた" in x for x in textos)
+    lineas.append(f"Lector propio: {'OK' if ok1 else 'FALLO'} en {seg:.2f} s · {ascii(textos)}")
     # Windows sin sus lectores de japonés y chino: el propio toma su sitio
     ok2 = True
     if getattr(lec, "nombre", "") == "Windows":
@@ -2876,7 +2989,7 @@ def autoprueba_lector_propio(lec, lineas):
         res = {(f.get("idi"), f["t"]) for f in filas}
         ok2 = any(i == "zh" and "村庄" in x for i, x in res) and any(i == "ja" and "魔法" in x for i, x in res) \
             and any(i == "en" and "village" in x.lower() for i, x in res)
-        lineas.append(f"Windows sin lectores de japonés y chino, con el propio: {'OK' if ok2 else 'FALLO'} · {sorted(res)}")
+        lineas.append(f"Windows sin lectores de japonés y chino, con el propio: {'OK' if ok2 else 'FALLO'} · {ascii(sorted(res))}")
     return ok1 and ok2
 
 

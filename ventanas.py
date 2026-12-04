@@ -537,6 +537,18 @@ class VentanaConfig:
         self.lbl_memoria.grid(row=10, column=0, columnspan=2, sticky="w", pady=(2, 4))
         ttk.Button(f, text="Vaciar la memoria…", command=self._vaciar_memoria
                    ).grid(row=11, column=0, columnspan=2, sticky="w")
+        ttk.Separator(f).grid(row=12, column=0, columnspan=2, sticky="we", pady=10)
+        ttk.Button(f, text="Traducir dentro de un juego Unity…",
+                   command=lambda: VentanaUnity(self.app, self.win)).grid(row=13, column=0, columnspan=2, sticky="w")
+        ttk.Label(f, text="El juego traduce su propio texto (exacto, sin leer la pantalla). Solo juegos sin "
+                         "conexión.", style="Tenue.TLabel").grid(row=14, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        ttk.Checkbutton(f, text="Novelas visuales: leer el texto de la memoria del juego (exacto)",
+                        variable=self._var("leer_memoria_juego", tk.BooleanVar)
+                        ).grid(row=15, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Label(f, text="Al anclar un juego (Ctrl+Alt+W) se conecta a él con Textractor (se descarga una vez) "
+                         "y usa sus frases exactas. Solo juegos sin conexión: algunos antivirus y antitrampas "
+                         "lo bloquean.", style="Tenue.TLabel", wraplength=560, justify="left"
+                  ).grid(row=16, column=0, columnspan=2, sticky="w", pady=(2, 0))
         self._contar_memoria()
         return f
 
@@ -674,6 +686,96 @@ class VentanaConfig:
 # ============================================================================
 # EDITOR DEL GLOSARIO
 # ============================================================================
+class VentanaUnity:
+    """Instalar o quitar la traducción por dentro (XUnity.AutoTranslator) en un juego Unity."""
+    ORIGENES = {"Japonés": "ja", "Chino": "zh", "Inglés": "en", "Coreano": "ko"}
+
+    def __init__(self, app, padre, exe=None):
+        import unity
+        from tkinter import filedialog
+        self.app, self.unity = app, unity
+        exe = exe or getattr(getattr(app, "vivo", None), "ruta_exe", None) or getattr(app, "ultimo_exe", None)
+        if not exe or not os.path.isfile(exe):
+            exe = filedialog.askopenfilename(parent=padre, title="Elige el .exe del juego",
+                                             filetypes=[("Juego", "*.exe")])
+        if not exe:
+            return
+        self.exe = exe
+        self.win = w = tk.Toplevel(padre)
+        w.title("Traducir dentro del juego")
+        w.transient(padre)
+        w.es_del_traductor = True
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=os.path.basename(os.path.dirname(exe)) + " · " + os.path.basename(exe),
+                  style="Titulo.TLabel").pack(anchor="w")
+        self.lbl = ttk.Label(f, wraplength=460, justify="left")
+        self.lbl.pack(anchor="w", pady=(8, 8))
+        fila = ttk.Frame(f)
+        fila.pack(anchor="w", pady=(0, 8))
+        ttk.Label(fila, text="Idioma del juego: ").pack(side="left")
+        pista = getattr(getattr(app, "vivo", None), "_pista", None)
+        self.var_origen = tk.StringVar(value={"ja": "Japonés", "zh": "Chino"}.get(pista, "Japonés"))
+        ttk.Combobox(fila, textvariable=self.var_origen, values=list(self.ORIGENES), state="readonly",
+                     width=10).pack(side="left")
+        ttk.Label(f, text="No lo uses en juegos en línea: modificar el juego puede contar como trampa. "
+                         "Algunos antivirus avisan del archivo winhttp.dll que se añade (es el cargador "
+                         "de BepInEx).", wraplength=460, justify="left", style="Tenue.TLabel").pack(anchor="w")
+        botones = ttk.Frame(f)
+        botones.pack(anchor="e", pady=(12, 0))
+        self.b_instalar = ttk.Button(botones, text="Instalar", command=self._instalar)
+        self.b_quitar = ttk.Button(botones, text="Quitar", command=self._quitar)
+        ttk.Button(botones, text="Cerrar", command=w.destroy).pack(side="right")
+        self.b_quitar.pack(side="right", padx=6)
+        self.b_instalar.pack(side="right")
+        self._refrescar()
+        centrar(w, padre, 520, 300)
+
+    def _refrescar(self):
+        info = self.unity.detectar(self.exe)
+        self.info = info
+        if info["nuestro"]:
+            t = ("✓ Instalado. Abre el juego: su texto saldrá traducido (la primera vez tarda un poco "
+                 "más en arrancar). Para quitarlo, «Quitar».")
+        elif info["instalado"]:
+            t = "Este juego ya tiene XUnity.AutoTranslator (puesto a mano): no se toca."
+        elif info["tipo"] == "mono":
+            t = ("Es un juego Unity compatible. «Instalar» añade BepInEx y XUnity.AutoTranslator a su "
+                 "carpeta (unos 10 MB) y lo deja traduciendo al idioma elegido en el traductor.")
+        else:
+            t = info["motivo"] or "Este juego no admite la traducción por dentro."
+        self.lbl.configure(text=t)
+        self.b_instalar.state(["!disabled"] if info["tipo"] == "mono" and not info["instalado"] else ["disabled"])
+        self.b_quitar.state(["!disabled"] if info["nuestro"] else ["disabled"])
+
+    def _instalar(self):
+        import threading
+        origen = self.ORIGENES[self.var_origen.get()]
+        destino = self.app.cfg.get("idioma_destino", "es")
+        self.b_instalar.state(["disabled"])
+
+        def avisar(t):
+            self.app.root.after(0, lambda: self.lbl.configure(text=t))
+
+        def tarea():
+            try:
+                self.unity.instalar(self.info, origen, destino, avisar)
+                self.app.root.after(0, self._refrescar)
+            except Exception as e:
+                nucleo.log.exception("Instalando la traducción por dentro")
+                avisar(f"No se pudo instalar: {e}")
+                self.app.root.after(0, lambda: self.b_instalar.state(["!disabled"]))
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _quitar(self):
+        try:
+            self.unity.desinstalar(self.info["carpeta"])
+        except Exception as e:
+            nucleo.log.exception("Quitando la traducción por dentro")
+            messagebox.showwarning("Traducir dentro del juego", f"No se pudo quitar del todo: {e}", parent=self.win)
+        self._refrescar()
+
+
 class EditorGlosario:
     NOMBRES = {"en": "Inglés", "ja": "Japonés", "zh": "Chino"}
 
@@ -1228,6 +1330,16 @@ NAVEGADORES Y PROGRAMAS: TEXTO EXACTO
   texto a la propia ventana (la función de accesibilidad de Windows) en
   vez de leer la imagen: exacto y casi al instante. En los juegos, que no
   lo ofrecen, se sigue leyendo la imagen.
+
+CHINO Y JAPONÉS SIN INSTALAR NADA EN WINDOWS
+  Si a Windows le faltan sus lectores de japonés o chino, el traductor
+  usa uno propio (se descarga solo una vez, unos 30 MB).
+
+TRADUCIR DENTRO DEL JUEGO (UNITY) Y NOVELAS VISUALES
+  Ajustes → Traducción: «Traducir dentro de un juego Unity» instala
+  XUnity.AutoTranslator en el juego (y lo quita igual). «Novelas visuales:
+  leer el texto de la memoria del juego» usa Textractor al anclar un
+  juego. Las dos dan el texto exacto. Solo en juegos sin conexión.
 
 GRABAR PRUEBA (para revisar errores)
   Las grabaciones de Windows no muestran la traducción (así el traductor

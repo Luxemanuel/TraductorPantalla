@@ -31,15 +31,15 @@ jobs:
       - name: Descargar diccionarios sin internet dentro de la carpeta "modelos"
         run: python descargar_idiomas.py
 
-      - name: Lector propio de chino y japonés (modelos PP-OCRv4, se publican aparte)
+      - name: Lector propio de chino y japonés (modelos PP-OCRv6, se publican aparte)
         shell: pwsh
         run: |
-          pip download rapidocr_onnxruntime==1.4.4 --no-deps -d wheel_ocr
+          pip download rapidocr==3.10.0 --no-deps -d wheel_ocr
           $w = Get-ChildItem wheel_ocr\*.whl | Select-Object -First 1
           Copy-Item $w.FullName wheel_ocr\ocr.zip
           Expand-Archive -Path wheel_ocr\ocr.zip -DestinationPath wheel_ocr\x -Force
           New-Item -ItemType Directory -Force modelos\lector_cjk | Out-Null
-          Copy-Item wheel_ocr\x\rapidocr_onnxruntime\models\ch_PP-OCRv4_det_infer.onnx, wheel_ocr\x\rapidocr_onnxruntime\models\ch_PP-OCRv4_rec_infer.onnx modelos\lector_cjk\
+          Copy-Item wheel_ocr\x\rapidocr\models\PP-OCRv6_det_small.onnx, wheel_ocr\x\rapidocr\models\PP-OCRv6_rec_small.onnx modelos\lector_cjk\
           Compress-Archive -Path modelos\lector_cjk\*.onnx -DestinationPath lector_cjk.zip -Force
           Get-ChildItem modelos\lector_cjk, lector_cjk.zip
 
@@ -75,7 +75,7 @@ jobs:
             --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 `
             --hidden-import pystray._win32 --hidden-import brotli `
             --hidden-import actualizar --hidden-import subtitulos_voz --hidden-import lector `
-            --hidden-import traduccion --hidden-import version --hidden-import rotulos --hidden-import banco --hidden-import comprobar --hidden-import grabadora --hidden-import texto_real --hidden-import lector_propio `
+            --hidden-import traduccion --hidden-import version --hidden-import rotulos --hidden-import banco --hidden-import comprobar --hidden-import grabadora --hidden-import texto_real --hidden-import lector_propio --hidden-import unity --hidden-import gancho `
             --hidden-import capa_natural --hidden-import tema --hidden-import bandeja `
             --hidden-import marca --hidden-import marca_datos --hidden-import atajos --hidden-import guion `
             @extra lanzador.py
@@ -113,6 +113,7 @@ jobs:
           ARGOS_PACKAGES_DIR: ""
           EASYOCR_MODULE_PATH: ""
           TRADUCTOR_BANCO_DATOS: "3000"
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           $d = "dist\Traductor de Pantalla"
           $p = Start-Process -FilePath "$d\Traductor de Pantalla.exe" -ArgumentList "--autoprueba" -Wait -PassThru

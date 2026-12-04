@@ -999,6 +999,9 @@ class SesionEnVivo:
                 guion.cargar_en_segundo_plano(ruta_exe, self._poner_guion)
             except Exception:
                 log.exception("Guion del juego")
+        self.gancho = None                     # texto de la memoria del juego (gancho.py), opcional
+        if ventana and ES_WINDOWS and app.cfg.get("leer_memoria_juego") and capturar is None:
+            threading.Thread(target=self._conectar_gancho, args=(ventana,), daemon=True).start()
         self.natural = None                    # CapaNatural (traducción integrada en el juego)
         self.pintor = None
         self.viendo_original = False
@@ -1124,6 +1127,25 @@ class SesionEnVivo:
                 self._nuevos += self.seguidor.asignar([l for l, _ in validas], [tr for _, tr in validas])
             self.repintar = True
             self._evento("traducida", [l for l, _ in validas])
+
+    def _conectar_gancho(self, hwnd):
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+            import gancho
+            pid = wt.DWORD()
+            ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+            if not pid.value:
+                return
+            g = gancho.Gancho(pid.value, lambda t: self.app.cola.put(("estado", t)))
+            if not self.activa:
+                g.cerrar()
+                return
+            self.gancho = g
+            self.app.cola.put(("estado", "Conectado al juego: se usan sus frases exactas cuando las dibuja."))
+        except Exception as e:
+            log.exception("Gancho de texto")
+            self.app.cola.put(("estado", f"No se pudo leer la memoria del juego ({e}): se lee la pantalla."))
 
     def _poner_guion(self, g):
         self.guion = g
@@ -1838,6 +1860,8 @@ class SesionEnVivo:
                 self._lectura_principal = False
                 if self.guion is not None and pars:        # Ren'Py: la frase exacta del guion
                     pars = self.guion.corregir(pars)
+                elif self.gancho is not None and self.gancho.activo and pars:
+                    pars = self.gancho.corregir(pars)      # la frase exacta de la memoria del juego
                 t1 = time.perf_counter()
                 dx, dy = (self.caja[0], self.caja[1]) if self.caja else (0, 0)
                 with self.cerrojo:
@@ -1988,6 +2012,11 @@ class SesionEnVivo:
 
     def detener(self):
         self.activa = False
+        if self.gancho is not None:
+            try:
+                self.gancho.cerrar()
+            except Exception:
+                pass
         self.capa.cerrar()
         if self.natural is not None:
             self.natural.cerrar()

@@ -38,6 +38,9 @@ menú con todas las acciones junto al cursor.
   vuelve a aparecer recupera su traducción al instante.
 - **Texto exacto en navegadores y programas**: en páginas web, Word, Discord o menús, el texto se
   pide a la propia ventana (accesibilidad de Windows) en vez de leer la imagen: exacto y al instante.
+- **Chino y japonés sin paquetes de Windows**: si faltan sus lectores, usa uno propio (PP-OCRv6).
+- **Traducir dentro de juegos Unity** (XUnity.AutoTranslator con un clic, y se quita igual) y
+  **texto de la memoria en novelas visuales** (Textractor, opcional): frases exactas.
 - **Japonés de verdad**: lee japonés e inglés a la vez; la furigana no se traduce aparte.
 - **Subtítulos**: de una franja de la pantalla o de **voz** (lo que suena en tus altavoces).
 - **Memoria y correcciones**: lo traducido se recuerda; si corriges una frase, se usa siempre tu versión.

@@ -209,6 +209,7 @@ DEFAULTS = {
     "guardar_historial": True,        # conservar el historial al cerrar
     "historial_max": 300,             # entradas como máximo
     "memoria": True,                  # recordar traducciones entre sesiones
+    "leer_memoria_juego": False,      # gancho de texto (Textractor) en novelas visuales: opcional
     "perfiles_auto": True,            # traducir solo al abrir un juego con perfil
     "bandeja": True,                  # icono junto al reloj
 }
