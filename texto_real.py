@@ -367,18 +367,36 @@ class TextoReal:
         self.disponible = ES_WINDOWS
         self.ultimo = None              # (hwnd, segundos, renglones vistos, renglones) de la última lectura
         self.historial = []
+        self._hilos = 0                 # hilos que atienden los pedidos
+        self._libres = 0                # de ellos, los que esperan un pedido
         if ES_WINDOWS:
-            threading.Thread(target=self._hilo, daemon=True, name="texto_real").start()
+            self._nuevo_hilo()
+
+    MAX_HILOS = 3
+
+    def _nuevo_hilo(self):
+        with self._cerrojo:
+            if self._hilos >= self.MAX_HILOS:
+                return
+            self._hilos += 1
+        threading.Thread(target=self._hilo, daemon=True, name="texto_real").start()
 
     def _hilo(self):
         try:
             lector = _Lector()
         except Exception:
             log.exception("UI Automation no disponible: se lee siempre la imagen")
-            self.disponible = False
+            with self._cerrojo:
+                self._hilos -= 1
+                if self._hilos == 0:
+                    self.disponible = False
             return
         while True:
+            with self._cerrojo:
+                self._libres += 1
             pedido = self._cola.get()
+            with self._cerrojo:
+                self._libres -= 1
             hwnd, region, res, listo = pedido
             try:
                 res.append(lector.leer(hwnd, region, self.TIEMPO))
@@ -445,6 +463,12 @@ class TextoReal:
             if not listo.wait(self.TIEMPO + 1.0):
                 self._sin_texto[hwnd] = ahora            # no contesta: imagen por un rato
                 log.info("UI Automation tarda demasiado en esta ventana: se lee la imagen")
+                with self._cerrojo:
+                    atascados = self._libres == 0
+                if atascados:
+                    # el programa de esa ventana dejó colgada la llamada: otro hilo atiende a las
+                    # demás ventanas mientras tanto (si no, todas esperarían a esta)
+                    self._nuevo_hilo()
                 return None
             r = res[0]
             if isinstance(r, Exception):

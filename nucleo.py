@@ -7,6 +7,7 @@ import copy
 import functools
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -226,7 +227,16 @@ def cargar_config():
                     if a in cfg["atajos"] and isinstance(at, dict):
                         cfg["atajos"][a].update(at)
             elif k in cfg:
-                cfg[k] = v
+                base = DEFAULTS[k]
+                if isinstance(base, bool) or not isinstance(base, (int, float)):
+                    vale = isinstance(v, type(base)) or base is None
+                else:
+                    vale = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                    v = type(base)(v) if vale else v
+                if vale:
+                    cfg[k] = v
+                else:                                # p. ej. config.json editado a mano
+                    log.warning("config.json: valor no válido para %s (%r), se usa el de fábrica", k, v)
     except FileNotFoundError:
         pass
     except Exception as e:

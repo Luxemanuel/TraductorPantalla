@@ -9,7 +9,6 @@ import os
 import queue
 import threading
 import time
-from collections import deque
 
 import numpy as np
 

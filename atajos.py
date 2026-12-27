@@ -49,6 +49,7 @@ class Atajos:
         self._hilo = None
         self._tid = None
         self._pynput = None
+        self.fallidos = []             # acciones que no quedaron con atajo
 
     def iniciar(self):
         pendientes = dict(self.mapa)
@@ -114,8 +115,9 @@ class Atajos:
             self._pynput.start()
             self.respaldo = list(pendientes)
         except Exception:
+            # los que sí registró Windows siguen funcionando
             log.exception("Atajos de respaldo (pynput) no disponibles")
-            raise
+            self.fallidos = list(pendientes)
 
     def detener(self):
         if self._tid is not None:

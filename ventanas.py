@@ -2,7 +2,6 @@
 """Ventanas secundarias: superposición, panel de texto, configuración, glosario y ayuda."""
 import copy
 import os
-import shutil
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox, filedialog

@@ -24,8 +24,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageTk
 
 import nucleo
-from nucleo import (ACCIONES, ACCIONES_MANTENER, ACCIONES_VIVO, ACCIONES_FIJO, TAM_INTERFAZ, Motor, Voz,
-                    Cancelado, atajo_legible, atajo_pynput, log)
+from nucleo import (ACCIONES_MANTENER, ACCIONES_VIVO, ACCIONES_FIJO, TAM_INTERFAZ, Motor, Voz,
+                    Cancelado, atajo_legible, log)
 import ventanas
 import envivo
 import tema
@@ -441,6 +441,9 @@ class App:
             self._hk = atajos.Atajos(mapa, lambda a: self.cola.put(("atajo", a))).iniciar()
             if self._hk.respaldo:
                 log.info("Atajos con respaldo pynput: %s", ", ".join(self._hk.respaldo))
+            if self._hk.fallidos:
+                self.cola.put(("estado", "Algunos atajos están ocupados por otro programa: "
+                                         "cámbialos en Ajustes o usa los botones."))
         except Exception as e:
             log.exception("Atajos globales no disponibles")
             self.cola.put(("estado", f"Atajos globales no disponibles ({e}). Usa los botones."))
@@ -980,16 +983,27 @@ class App:
                                    "El traductor se cerrará y se volverá a abrir solo.", parent=self.root):
             return
         self.estado("Descargando la actualización…")
-        self.root.update_idletasks()
-        try:
-            import actualizar
-            actualizar.descargar_y_aplicar(n)
-        except Exception as e:
-            log.exception("Aplicando actualización")
-            self.estado(f"No se pudo actualizar: {e}", error=True)
-            return
-        self._cerrar_para_actualizar()
-        actualizar.reiniciar()
+        self.btn_novedad.state(["disabled"])
+        import actualizar
+
+        def tarea():                                 # en otro hilo: la ventana sigue respondiendo
+            try:
+                actualizar.descargar_y_aplicar(n)
+            except Exception as e:
+                log.exception("Aplicando actualización")
+                motivo = str(e)
+
+                def fallo():
+                    self.estado(f"No se pudo actualizar: {motivo}", error=True)
+                    self.btn_novedad.state(["!disabled"])
+                self.cola.put(("llamar", fallo))
+                return
+
+            def listo():
+                self._cerrar_para_actualizar()
+                actualizar.reiniciar()
+            self.cola.put(("llamar", listo))
+        threading.Thread(target=tarea, daemon=True).start()
 
     def _descargar_paquete(self, n):
         import actualizar

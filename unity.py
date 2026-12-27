@@ -107,7 +107,13 @@ def _extraer(datos_zip, carpeta, creados, no_pisar=()):
             if not destino.startswith(os.path.normpath(carpeta) + os.sep):
                 continue                                         # nada fuera de la carpeta
             if os.path.exists(destino):
-                if any(n.replace("\\", "/").startswith(p) for p in no_pisar):
+                rel = n.replace("\\", "/")
+                if any(rel.startswith(p) for p in no_pisar):
+                    continue
+                if not rel.startswith("BepInEx/"):
+                    # archivos del propio juego (p. ej. su changelog.txt o un winhttp.dll de otro
+                    # mod): no se pisan, porque al quitar la traducción no se podrían recuperar
+                    log.warning("Unity: %s ya existe en el juego, no se reemplaza", rel)
                     continue
             else:
                 creados.append(os.path.relpath(destino, carpeta))

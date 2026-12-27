@@ -18,7 +18,6 @@ import io
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 import zipfile
@@ -50,7 +49,9 @@ def descargar(avisar=print):
     cab = {"Accept": "application/vnd.github+json"}
     if os.environ.get("GITHUB_TOKEN"):
         cab["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
-    rels = requests.get(API, timeout=20, headers=cab).json()
+    r = requests.get(API, timeout=20, headers=cab)
+    r.raise_for_status()                       # p. ej. límite de consultas de GitHub
+    rels = r.json() if isinstance(r.json(), list) else []
     url = None
     for rel in rels:
         zips = [a for a in rel.get("assets", []) if a["name"].lower().endswith(".zip")]
@@ -61,7 +62,9 @@ def descargar(avisar=print):
     if not url:
         raise RuntimeError("No se encontró la descarga de Textractor")
     avisar(f"Descargando {nombre} (solo esta vez)…")
-    datos = requests.get(url, timeout=120).content
+    r = requests.get(url, timeout=120)
+    r.raise_for_status()
+    datos = r.content
     with zipfile.ZipFile(io.BytesIO(datos)) as z:
         for n in z.namelist():
             partes = n.replace("\\", "/").split("/")

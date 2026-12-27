@@ -126,19 +126,24 @@ class Google:
         salida = self._pedir("\n".join(limpio), origen, destino, espera).split("\n")
         if len(salida) == len(limpio):
             return [s.strip() for s in salida]
-        # Si Google juntó o partió líneas, se piden una por una (en paralelo)
-        res = [None] * len(limpio)
+        # Si Google juntó o partió líneas, se piden una por una (pocas a la vez: muchas
+        # peticiones juntas hacen que Google corte el servicio un rato)
+        from concurrent.futures import ThreadPoolExecutor
 
-        def una(i):
+        fallo = threading.Event()
+
+        def una(t):
+            if not t:
+                return ""
+            if fallo.is_set():                       # ya falló una: no esperar por las demás
+                return None
             try:
-                res[i] = self._pedir(limpio[i], origen, destino, espera).strip()
+                return self._pedir(t, origen, destino, espera).strip()
             except Exception:
-                res[i] = None
-        hilos = [threading.Thread(target=una, args=(i,)) for i in range(len(limpio))]
-        for h in hilos:
-            h.start()
-        for h in hilos:
-            h.join(espera + 1)
+                fallo.set()
+                return None
+        with ThreadPoolExecutor(max_workers=6) as grupo:
+            res = list(grupo.map(una, limpio))
         if any(r is None for r in res):
             raise RuntimeError("Google no respondió")
         return res
@@ -234,7 +239,9 @@ class ArgosLite:
         faltan = [p for p in self.ruta(origen, destino) if p not in self.paquetes]
         if not faltan:
             return True
-        indice = requests.get(INDICE_ARGOS, timeout=20).json()
+        r = requests.get(INDICE_ARGOS, timeout=20)
+        r.raise_for_status()
+        indice = r.json()
         for o, d in faltan:
             paq = next((p for p in indice if p["from_code"] == o and p["to_code"] == d), None)
             if not paq:
@@ -251,6 +258,9 @@ class ArgosLite:
                         for bloque in r.iter_content(1 << 20):
                             f.write(bloque)
                 with zipfile.ZipFile(archivo) as z:
+                    for n in z.namelist():          # nada fuera de la carpeta temporal
+                        if n.startswith(("/", "\\")) or ":" in n or ".." in n.replace("\\", "/").split("/"):
+                            raise RuntimeError("El diccionario descargado tiene rutas no válidas.")
                     z.extractall(tmp)
                 carpeta = next(os.path.join(tmp, n) for n in os.listdir(tmp)
                                if os.path.isfile(os.path.join(tmp, n, "metadata.json")))

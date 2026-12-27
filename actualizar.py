@@ -8,7 +8,6 @@ Todo se verifica con la huella SHA-256 que publica la compilación junto a cada 
 """
 import hashlib
 import io
-import json
 import os
 import shutil
 import subprocess
@@ -18,7 +17,6 @@ import zipfile
 
 import nucleo
 import version
-from nucleo import log
 
 REPO = "Luxemanuel/TraductorPantalla"
 PAQUETE = "TraductorPantalla-Windows.zip"
@@ -64,7 +62,9 @@ def buscar():
     if mejor is None:
         return None
     _, rel, assets, tamanos = mejor
-    info = requests.get(assets["version.json"], timeout=10).json()
+    r = requests.get(assets["version.json"], timeout=10)
+    r.raise_for_status()
+    info = r.json()
     if _num(info["version"]) <= _num(version.VERSION):
         return None
     return {"version": info["version"], "base_minima": int(info.get("base_minima", 0)),
@@ -83,6 +83,7 @@ def aplicar(datos_zip, carpeta_base=None):
     vieja = os.path.join(base, "app_anterior")
     shutil.rmtree(nueva, ignore_errors=True)
     with zipfile.ZipFile(io.BytesIO(datos_zip)) as z:
+        _rutas_seguras(z)
         z.extractall(nueva)
     if not os.path.isfile(os.path.join(nueva, "traductor_pantalla.py")):
         shutil.rmtree(nueva, ignore_errors=True)
@@ -90,8 +91,20 @@ def aplicar(datos_zip, carpeta_base=None):
     shutil.rmtree(vieja, ignore_errors=True)
     if os.path.isdir(app):
         os.replace(app, vieja)
-    os.replace(nueva, app)
+    try:
+        os.replace(nueva, app)
+    except OSError:
+        if os.path.isdir(vieja) and not os.path.isdir(app):
+            os.replace(vieja, app)                   # deja el programa como estaba
+        raise
     return app
+
+
+def _rutas_seguras(z):
+    """Nada del zip puede escribirse fuera de su carpeta."""
+    for n in z.namelist():
+        if n.startswith(("/", "\\")) or ":" in n or ".." in n.replace("\\", "/").split("/"):
+            raise RuntimeError("El paquete tiene rutas no válidas.")
 
 
 def _comprobar(datos_o_ruta, esperado):
@@ -144,9 +157,7 @@ def descargar_paquete(novedad, progreso=lambda hecho, total: None, base=None):
     _comprobar(destino, novedad.get("sha256_paquete"))
     nueva = os.path.join(trabajo, "nueva")
     with zipfile.ZipFile(destino) as z:
-        for n in z.namelist():                       # nada fuera de la carpeta de trabajo
-            if n.startswith(("/", "\\")) or ".." in n.replace("\\", "/").split("/"):
-                raise RuntimeError("El paquete tiene rutas no válidas.")
+        _rutas_seguras(z)
         z.extractall(nueva)
     os.remove(destino)
     for raiz, dirs, archivos in os.walk(nueva):
