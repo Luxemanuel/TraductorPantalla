@@ -68,9 +68,18 @@ class _Nodo:
         pass
 
 
+def _sin_tamano(tipo):
+    """bytes(n) / bytearray(n) con un número enorme reservaría toda la memoria: se rechaza."""
+    def crear(*a):
+        if a and isinstance(a[0], int) and not isinstance(a[0], bool) and a[0] > (16 << 20):
+            raise pickle.UnpicklingError("tamaño no permitido")
+        return tipo(*a)
+    return crear
+
+
 _CLASES = {}
 _PERMITIDAS = {"set": set, "frozenset": frozenset, "list": list, "dict": dict, "tuple": tuple,
-               "str": str, "unicode": str, "bytes": bytes, "bytearray": bytearray, "int": int,
+               "str": str, "unicode": str, "bytes": _sin_tamano(bytes), "bytearray": _sin_tamano(bytearray), "int": int,
                "long": int, "float": float, "complex": complex, "bool": bool, "object": object}
 
 
