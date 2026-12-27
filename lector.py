@@ -185,7 +185,7 @@ class LectorWindows:
         lim = getattr(self, "max_dim", 10000) or 10000
         if max(img.size) > lim:
             f = lim / max(img.size)
-            img = img.resize((int(img.width * f), int(img.height * f)))
+            img = img.resize((max(1, int(img.width * f)), max(1, int(img.height * f))))
             escala *= f
         if modo in ("en", "ja", "zh"):
             codigos = [modo]
