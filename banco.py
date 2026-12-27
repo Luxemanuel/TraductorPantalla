@@ -270,7 +270,7 @@ def medir(motor, n=300, inicio=50000, ejemplos=12):
         alto = caja[3] - caja[1]
         pa = envivo.paso_alto(a, caja)
         cv = envivo.caja_lectura(caja, a)
-        leido_ref = None
+        leido_ref = leido_temprano = None
         p0 = envivo.paso_alto(cs[0], caja)
         dif, en = envivo.comparar_trazos(pa, p0, alto)
         primero = envivo.rasgos_imagen(pa, p0, alto)
@@ -312,10 +312,13 @@ def medir(motor, n=300, inicio=50000, ejemplos=12):
                 elif j != 9 and not envivo._palabras(ahora_txt) and img_ahora["en"] >= 0.6:
                     prob = 0.5
                 elif modelo:
-                    prob = comprobar.predecir(modelo, comprobar.rasgos(leido_ref, ahora_txt, primero, img_ahora, not t1.isascii()))
+                    prob = comprobar.predecir(modelo, comprobar.rasgos(leido_ref, ahora_txt, primero, img_ahora, not t1.isascii(),
+                                                                       leido_temprano if j == 9 else None))
                 else:
                     prob = 1.0 if (envivo.otro_texto_estricto(ahora_txt, leido_ref, img_ahora["en"])
                                    or envivo.otro_texto(ahora_txt, leido_ref)) else 0.0
+                if j == 3:
+                    leido_temprano = ahora_txt
                 como = f"leyendo «{leido_ref[:28]}» → «{ahora_txt[:28]}» p={prob:.2f}"
                 if prob >= comprobar.SEGURO_CAMBIO or (j == 9 and prob >= 0.5):
                     final = "quitar"

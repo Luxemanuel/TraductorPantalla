@@ -1621,11 +1621,14 @@ class SesionEnVivo:
                 elif not final and not _palabras(ahora_txt) and img_ahora["en"] >= 0.6:
                     prob = 0.5                              # no se pudo leer y los trazos siguen: esperar
                 elif modelo:
-                    x = comprobar.rasgos(antes_txt, ahora_txt, d["primero"], img_ahora, l.idioma in ("ja", "zh"))
+                    x = comprobar.rasgos(antes_txt, ahora_txt, d["primero"], img_ahora, l.idioma in ("ja", "zh"),
+                                         d.get("leido_temprano") if final else None)
                     prob = comprobar.predecir(modelo, x)
                 else:
                     prob = 1.0 if (otro_texto_estricto(ahora_txt, antes_txt, img_ahora["en"])
                                    or otro_texto(ahora_txt, l.texto)) else 0.0
+                if not final:
+                    d["leido_temprano"] = ahora_txt     # el modelo final también lo usa
                 with self.cerrojo:
                     if l.duda is not d:
                         return                           # ya se resolvió por otro lado
