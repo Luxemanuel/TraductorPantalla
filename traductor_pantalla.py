@@ -3378,6 +3378,11 @@ def demostracion():
 
 
 def main():
+    if "--arranque" in sys.argv:            # prueba: qué copia del código arrancó (sin abrir nada)
+        import version
+        with open(os.path.join(nucleo.BASE, "arranque.txt"), "w", encoding="utf-8") as fh:
+            fh.write(f"{version.VERSION}\n{os.path.abspath(__file__)}\n")
+        os._exit(0)
     nucleo.iniciar_registro()
     if "--demo" in sys.argv:
         demostracion()
