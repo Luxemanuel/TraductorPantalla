@@ -918,7 +918,7 @@ class VentanaHistorial:
     def __init__(self, app):
         self.app = app
         self.hist = app.historial
-        self.indices = []            # fila de la tabla -> índice en el historial
+        self._por_fila = {}          # fila de la tabla -> frase del historial
         w = self.win = tk.Toplevel(app.root)
         w.title("Historial — Traductor de Pantalla")
         w.attributes("-topmost", bool(app.cfg["siempre_visible"]))
@@ -1003,31 +1003,41 @@ class VentanaHistorial:
     def llenar(self):
         if not self.existe():
             return
+        # cada fila guarda su frase: al llegar frases nuevas los números de fila cambian,
+        # y la selección (y lo que se borra) debe seguir siendo la misma frase
+        elegidas = {id(e) for e in self.seleccion()}
+        primera = not getattr(self, "_por_fila", None)
         self.tabla.delete(*self.tabla.get_children())
-        self.indices = []
+        self._por_fila = {}
+        self.mostradas = []
         filtro = self.v_buscar.get().lower().strip()
         idioma = self.IDIOMAS.get(self.cb.get())
-        for i, e in enumerate(self.hist.entradas):
+        for e in self.hist.entradas:
             if idioma and e["idioma"] != idioma:
                 continue
             if filtro and filtro not in e["original"].lower() and filtro not in e["traduccion"].lower():
                 continue
             hora = e["fecha"][5:16].replace("-", "/", 1)       # MM/DD HH:MM
-            self.tabla.insert("", "end", iid=str(i), values=(
+            fila = self.tabla.insert("", "end", values=(
                 hora, self.NOMBRE_IDIOMA.get(e["idioma"], e["idioma"]),
                 e["traduccion"].replace("\n", " "), e["original"].replace("\n", " ")))
-            self.indices.append(i)
+            self._por_fila[fila] = e
+            self.mostradas.append(e)
         total = len(self.hist.entradas)
-        self.lbl_total.configure(text=f"{len(self.indices)} de {total} frases")
+        self.lbl_total.configure(text=f"{len(self.mostradas)} de {total} frases")
+        volver = [f for f, e in self._por_fila.items() if id(e) in elegidas]
         hijos = self.tabla.get_children()
-        if hijos:
+        if volver:
+            self.tabla.selection_set(volver)
+            self.tabla.focus(volver[0])
+        elif hijos and (primera or not elegidas):
             self.tabla.selection_set(hijos[0])
             self.tabla.focus(hijos[0])
         self.mostrar_detalle()
 
     def seleccion(self):
-        return [self.hist.entradas[int(i)] for i in self.tabla.selection()
-                if int(i) < len(self.hist.entradas)]
+        filas = getattr(self, "_por_fila", {})
+        return [filas[f] for f in self.tabla.selection() if f in filas]
 
     def mostrar_detalle(self):
         sel = self.seleccion()
@@ -1069,9 +1079,9 @@ class VentanaHistorial:
             self.app.corregir_traduccion(e, nueva)
 
     def borrar(self):
-        sel = [int(i) for i in self.tabla.selection()]
-        if sel:
-            self.hist.borrar(sel)
+        ids = {id(e) for e in self.seleccion()}
+        if ids:
+            self.hist.borrar([k for k, e in enumerate(self.hist.entradas) if id(e) in ids])
 
     def vaciar(self):
         if self.hist.entradas and messagebox.askyesno(
@@ -1080,7 +1090,7 @@ class VentanaHistorial:
 
     def exportar(self):
         sel = self.seleccion()
-        entradas = sel if len(sel) > 1 else [self.hist.entradas[i] for i in self.indices]
+        entradas = sel if len(sel) > 1 else list(self.mostradas)
         if not entradas:
             return
         ruta = filedialog.asksaveasfilename(parent=self.win, title="Exportar historial",

@@ -151,7 +151,9 @@ class _Pieza:
         if not ES_WINDOWS:
             return
         w, h = img.size
-        datos = _premultiplicar(img)
+        if w < 1 or h < 1:
+            return                                   # nada que dibujar
+        datos = _premultiplicar(img.convert("RGBA") if img.mode != "RGBA" else img)
         bih = _BIH()
         bih.biSize, bih.biWidth, bih.biHeight = ctypes.sizeof(_BIH), w, -h
         bih.biPlanes, bih.biBitCount = 1, 32
@@ -160,6 +162,9 @@ class _Pieza:
         bits = _vp()
         bmp = _g32.CreateDIBSection(mdc, ctypes.byref(bih), 0, ctypes.byref(bits), None, 0)
         try:
+            if not bmp or not bits.value:
+                # sin memoria gráfica (o rótulo enorme): escribir en bits nulos cerraría el programa
+                raise OSError(f"No se pudo crear la imagen del rótulo ({w}x{h})")
             ctypes.memmove(bits, datos, len(datos))
             viejo = _g32.SelectObject(mdc, bmp)
             mezcla = _BLEND(0, 0, max(0, min(255, int(alfa))), 1)
@@ -168,7 +173,8 @@ class _Pieza:
                                      0, ctypes.byref(mezcla), 2)
             _g32.SelectObject(mdc, viejo)
         finally:
-            _g32.DeleteObject(bmp)
+            if bmp:
+                _g32.DeleteObject(bmp)
             _g32.DeleteDC(mdc)
             _u32.ReleaseDC(None, pantalla)
         if not self.mostrada and self.capa.visible_:
@@ -276,10 +282,14 @@ class CapaNatural:
     def _paso(self):
         self._animando = False
         for clave, v in list(self.piezas.items()):
-            if v.alfa < v.objetivo:
-                v.poner_alfa(min(v.objetivo, v.alfa + self.ENTRA))
-            elif v.alfa > v.objetivo:
-                v.poner_alfa(max(v.objetivo, v.alfa - self.SALE))
+            try:
+                if v.alfa < v.objetivo:
+                    v.poner_alfa(min(v.objetivo, v.alfa + self.ENTRA))
+                elif v.alfa > v.objetivo:
+                    v.poner_alfa(max(v.objetivo, v.alfa - self.SALE))
+            except Exception:                        # una pieza con problemas no para el resto
+                log_limitado("fundido", "Fundido de un rótulo")
+                v.alfa = v.objetivo
             if v.saliendo and v.alfa <= 0:
                 v.destruir()
                 self.piezas.pop(clave, None)

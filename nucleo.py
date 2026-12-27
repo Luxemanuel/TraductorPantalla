@@ -211,6 +211,8 @@ DEFAULTS = {
     "historial_max": 300,             # entradas como máximo
     "memoria": True,                  # recordar traducciones entre sesiones
     "leer_memoria_juego": False,      # gancho de texto (Textractor) en novelas visuales: opcional
+    "texto_real": True,               # leer el texto real de navegadores y programas (UI Automation)
+    "unity_ofrecido": [],             # juegos Unity a los que ya se avisó (una vez por juego)
     "perfiles_auto": True,            # traducir solo al abrir un juego con perfil
     "bandeja": True,                  # icono junto al reloj
 }

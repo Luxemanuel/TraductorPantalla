@@ -1,4 +1,4 @@
 # Versión del código del Traductor de Pantalla.
 # BASE_MINIMA: versión de la "base" (el .exe con las librerías) que este código necesita.
-VERSION = "5.7.3"
+VERSION = "5.7.4"
 BASE_MINIMA = 5

@@ -58,8 +58,8 @@ def limpiar(texto, idioma="es"):
         cambio = True
         if ch in _SUSTITUTOS and _tiene(_SUSTITUTOS[ch], idioma):
             out.append(_SUSTITUTOS[ch])
-    limpio = " ".join("".join(out).split())
-    return limpio if cambio and limpio else texto
+    limpio = " ".join("".join(out).split())     # también quita saltos de línea: la letra no los mide
+    return limpio if cambio and limpio else " ".join(texto.split())
 
 
 @functools.lru_cache(maxsize=96)
@@ -206,7 +206,7 @@ class Rotulador:
             debajo = [c[1] for c in list(otras or []) + [m.caja for m in lineas if m is not l]
                       if c[1] >= y1 - 2 and min(c[2], x1) - max(c[0], x0) > 0]
             libre = (min(debajo) if debajo else H) - y1
-            paso = max(alto_fila * 1.25, (y1 - y0) / max(1, filas))
+            paso = max(1.0, alto_fila * 1.25, (y1 - y0) / max(1, filas))
             filas_max = filas + max(0, min(3, int(libre // paso)))
             px, estrecha, ls = maquetar(limpiar(l.trad.strip(), self.idioma), ancho, round(alto_fila), filas, filas_max,
                                         self.idioma, max_ancho)
