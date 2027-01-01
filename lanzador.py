@@ -11,7 +11,7 @@ import os
 import sys
 import traceback
 
-VERSION_BASE = 5
+VERSION_BASE = 6
 
 if getattr(sys, "frozen", False):
     _base = os.path.dirname(sys.executable)

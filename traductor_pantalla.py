@@ -2860,9 +2860,14 @@ def autoprueba_fuga(m, lineas):
     app.iniciar_vivo(mon, caja)
     v = app.vivo
     v.natural.excluir = False            # los rótulos no se excluyen: salen en las capturas
+    # se mide el detector, no lo que tarda la traducción en línea: se cuenta desde que hay
+    # rótulos en pantalla
+    t_rotulos = time.time()
+    hay = bombear(40, lambda: v._fuga or any(p.alfa >= 255 for p in v.natural.piezas.values()))
     t0 = time.time()
     visto = bombear(25, lambda: v._fuga)
-    lineas.append(f"Lo nota: {'OK' if visto else 'FALLO'} en {time.time() - t0:.1f} s")
+    lineas.append(f"Lo nota: {'OK' if visto else 'FALLO'} en {time.time() - t0:.1f} s "
+                  f"(rótulos a la vista tras {t0 - t_rotulos:.1f} s{'' if hay else ', NO aparecieron'})")
     bombear(6)
     textos = [l.texto for l in v.seguidor.lineas]
     propias = [t for t in textos if "bienvenido" in t.lower() or "pueblo" in t.lower()]
