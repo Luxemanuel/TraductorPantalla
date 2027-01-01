@@ -21,4 +21,4 @@ jobs:
         timeout-minutes: 30
         env:
           PYTHONIOENCODING: utf-8
-        run: python prueba_fuga.py 6 ${{ matrix.modo }}
+        run: python prueba_fuga.py 8 ${{ matrix.modo }}

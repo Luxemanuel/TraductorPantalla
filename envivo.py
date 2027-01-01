@@ -1253,7 +1253,14 @@ class SesionEnVivo:
                 iguales += 1
             if vistas >= 4:
                 break
-        if not vistas or iguales < max(1, (vistas + 1) // 2):
+        if not vistas:
+            # ningún rótulo comparable ahora (p. ej. a medio fundido): no cuenta ni a favor ni en
+            # contra, y se vuelve a mirar enseguida. (Si salen en la captura, el traductor los quita
+            # y los vuelve a poner una y otra vez: contar esto como «no salen» retrasaba el aviso
+            # o lo impedía.)
+            self._t_fuga = ahora - 1.7
+            return
+        if iguales < max(1, (vistas + 1) // 2):
             self._fuga_seguidas = 0
             return
         self.fugas += 1
