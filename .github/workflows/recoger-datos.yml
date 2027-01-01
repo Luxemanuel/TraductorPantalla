@@ -1,0 +1,44 @@
+name: Recoger datos del banco
+on:
+  workflow_dispatch:
+jobs:
+  datos:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -c versiones_exe.txt
+      - name: Lector japonés y chino de Windows, fuentes japonesas
+        continue-on-error: true
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          Add-WindowsCapability -Online -Name "Language.OCR~~~ja-JP~0.0.1.0" | Out-Null
+          Add-WindowsCapability -Online -Name "Language.OCR~~~zh-CN~0.0.1.0" | Out-Null
+          Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0" | Out-Null
+          Add-WindowsCapability -Online -Name "Language.Fonts.Jpan~~~und-JPAN~0.0.1.0" | Out-Null
+      - name: Recoger
+        timeout-minutes: 75
+        env:
+          PYTHONIOENCODING: utf-8
+        shell: pwsh
+        run: python recoger_datos.py (3000000 + (${{ github.run_number }} * 8 + ${{ matrix.parte }}) * 20000) 15000
+      - name: Datos en el registro
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path "banco_datos.jsonl") {
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "banco_datos.jsonl"))
+            $ms = New-Object IO.MemoryStream
+            $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
+            $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+            $b = [Convert]::ToBase64String($ms.ToArray())
+            for ($i = 0; $i -lt $b.Length; $i += 3000) { Write-Host ("BANCOB64 " + $b.Substring($i, [Math]::Min(3000, $b.Length - $i))) }
+          }

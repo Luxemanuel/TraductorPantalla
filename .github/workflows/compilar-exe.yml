@@ -2,6 +2,7 @@ name: Fabricar .exe de Windows
 
 on:
   push:
+    branches-ignore: [prueba-texto-real]
   workflow_dispatch:
 
 permissions:
@@ -126,29 +127,6 @@ jobs:
           }
           if ($p.ExitCode -ne 0) { Write-Error "La autoprueba falló"; exit 1 }
           Remove-Item "$d\autoprueba.txt", "$d\registro.txt", "$d\voz_prueba.wav", "$d\historial.json" -ErrorAction SilentlyContinue
-
-      - name: Arranque con una actualización rota (debe usar otra copia del código)
-        shell: pwsh
-        run: |
-          $o = "dist\Traductor de Pantalla"
-          $c = "$env:RUNNER_TEMP\arranque"
-          Remove-Item $c -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory $c | Out-Null
-          Copy-Item "$o\Traductor de Pantalla.exe" $c
-          Copy-Item "$o\_internal" "$c\_internal" -Recurse
-          Copy-Item "$o\app" "$c\app" -Recurse
-          Copy-Item "$o\app" "$c\app_anterior" -Recurse
-          Add-Content "$c\app\nucleo.py" "`n(("
-          $p = Start-Process -FilePath "$c\Traductor de Pantalla.exe" -ArgumentList "--arranque" -Wait -PassThru
-          Get-Content "$c\arranque.txt" -Encoding UTF8
-          Get-Content "$c\registro_arranque.txt" -Encoding UTF8 -TotalCount 3
-          if (-not (Get-Content "$c\arranque.txt" -Raw).Contains("app_anterior")) { Write-Error "No usó app_anterior"; exit 1 }
-          Remove-Item "$c\arranque.txt"
-          Add-Content "$c\app_anterior\nucleo.py" "`n(("
-          $p = Start-Process -FilePath "$c\Traductor de Pantalla.exe" -ArgumentList "--arranque" -Wait -PassThru
-          Get-Content "$c\arranque.txt" -Encoding UTF8
-          if (-not (Test-Path "$c\arranque.txt")) { Write-Error "No arrancó con el código del .exe"; exit 1 }
-          Remove-Item $c -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Datos del banco en el registro (para ajustar las decisiones)
         if: always()

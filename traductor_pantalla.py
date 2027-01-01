@@ -2868,6 +2868,10 @@ def autoprueba_fuga(m, lineas):
     visto = bombear(25, lambda: v._fuga)
     lineas.append(f"Lo nota: {'OK' if visto else 'FALLO'} en {time.time() - t0:.1f} s "
                   f"(rótulos a la vista tras {t0 - t_rotulos:.1f} s{'' if hay else ', NO aparecieron'})")
+    if not visto:
+        lineas.append(f"  diagnóstico: {getattr(v, 'diag_fuga', None)} · método {v._metodo} · "
+                      f"visible {v.natural.visible_} · capturable {getattr(v.natural, 'capturable', None)} · "
+                      f"origen {v.origen()} · piezas {[(p.x, p.y, p.alfa, getattr(p, 'excluida', '?')) for p in v.natural.piezas.values()]}")
     bombear(6)
     textos = [l.texto for l in v.seguidor.lineas]
     propias = [t for t in textos if "bienvenido" in t.lower() or "pueblo" in t.lower()]

@@ -1,0 +1,24 @@
+name: Prueba fuga repetida
+on:
+  push:
+    branches: [prueba-texto-real]
+jobs:
+  fuga:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: ["", "--con-vivo"]
+        copia: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -c versiones_exe.txt
+      - name: Repetir
+        timeout-minutes: 30
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python prueba_fuga.py 6 ${{ matrix.modo }}

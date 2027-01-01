@@ -1227,23 +1227,29 @@ class SesionEnVivo:
         import numpy as np
         ox, oy = self.origen()
         iguales = vistas = 0
+        diag = self.diag_fuga = {"piezas": len(nat.piezas), "saltadas": [], "difs": []}   # para pruebas
         for v in list(nat.piezas.values()):
             if v.img is None or v.saliendo or v.alfa < 255:
+                diag["saltadas"].append("sin imagen/saliendo/alfa %s" % v.alfa)
                 continue
             x, y = int(v.x - ox), int(v.y - oy)
             w, h = v.img.size
             if w < 24 or h < 12 or x < 0 or y < 0 or x + w > img.width or y + h > img.height:
+                diag["saltadas"].append(f"fuera ({x},{y},{w}x{h}) en {img.size}")
                 continue
             p = np.asarray(v.img.convert("RGBA"), dtype=np.int16)
             m = p[..., 3] >= 240
             letra = m & (p[..., :3].mean(axis=2) > 150)       # los trazos claros de la traducción
             if m.sum() < 60 or letra.sum() < 15:
+                diag["saltadas"].append(f"pocos píxeles ({int(m.sum())}, letra {int(letra.sum())})")
                 continue
             a = np.asarray(img.crop((x, y, x + w, y + h)).convert("RGB"), dtype=np.int16)
             vistas += 1
             # igual en todo el cuadro y también en las letras (un fondo oscuro parecido no basta)
-            if float(np.abs(a[m] - p[..., :3][m]).mean()) < 16 and \
-                    float(np.abs(a[letra] - p[..., :3][letra]).mean()) < 45:
+            d_todo = float(np.abs(a[m] - p[..., :3][m]).mean())
+            d_letra = float(np.abs(a[letra] - p[..., :3][letra]).mean())
+            diag["difs"].append((round(d_todo, 1), round(d_letra, 1)))
+            if d_todo < 16 and d_letra < 45:
                 iguales += 1
             if vistas >= 4:
                 break
